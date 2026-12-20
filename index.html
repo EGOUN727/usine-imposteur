@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>L'Usine Imposteur</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- Écran 1 : pseudo -->
+  <div id="screen-name" class="screen">
+    <div class="panel">
+      <h1>L'USINE<br /><span>IMPOSTEUR</span></h1>
+      <p class="tag">Un monstre se cache parmi vous. Trouvez le code. Sortez vivants.</p>
+      <input id="name-input" maxlength="14" placeholder="Ton pseudo" autocomplete="off" />
+      <button id="name-ok" class="big">Continuer</button>
+    </div>
+  </div>
+
+  <!-- Écran 2 : créer / rejoindre -->
+  <div id="screen-menu" class="screen hidden">
+    <div class="panel">
+      <h2>Salut <span id="menu-name"></span> !</h2>
+      <button id="btn-create" class="big">Créer un salon privé</button>
+      <div class="or">ou</div>
+      <input id="code-input" maxlength="4" placeholder="CODE" autocomplete="off" />
+      <button id="btn-join" class="big alt">Rejoindre avec un code</button>
+      <p id="menu-error" class="error"></p>
+      <button id="btn-rename" class="link">Changer de pseudo</button>
+    </div>
+  </div>
+
+  <!-- Écran 3 : salon -->
+  <div id="screen-lobby" class="screen hidden">
+    <div class="panel wide">
+      <h2>Salon privé</h2>
+      <p>Code à donner à tes amis :</p>
+      <div id="lobby-code" class="code"></div>
+      <ul id="lobby-players"></ul>
+      <div id="lobby-admin">
+        <button id="btn-addbot" class="alt">+ Ajouter un bot</button>
+        <button id="btn-start" class="big">Lancer la partie</button>
+      </div>
+      <p id="lobby-wait" class="hint">En attente que l'admin lance la partie…</p>
+      <p id="lobby-error" class="error"></p>
+      <button id="btn-leave" class="link">Quitter le salon</button>
+      <div class="rules">
+        <b>Règles :</b> 5 minutes pour trouver les 4 chiffres du code (indices cachés dans l'usine), ouvrir la porte tout au fond et faire sortir <b>tous</b> les ouvriers encore vivants.
+        L'un d'entre vous est un <b>monstre déguisé</b> : il peut mentir et cacher des indices. Quand il se transforme, on ne voit plus son pseudo… et il peut attraper les ouvriers. Ensuite, il peut redevenir humain.
+        On ne peut pas le tuer : il faut deviner qui c'est et ne pas rester seul avec lui !
+      </div>
+    </div>
+  </div>
+
+  <!-- Interface de jeu -->
+  <div id="hud" class="hidden">
+    <div id="crosshair">+</div>
+    <div id="timer">5:00</div>
+    <div id="role-badge"></div>
+    <div id="room-name"></div>
+    <div id="clues-box"><b>Mes indices</b><ul id="clues-list"><li class="dim">Aucun pour l'instant</li></ul></div>
+    <div id="prompt"></div>
+    <div id="progress"><div id="progress-bar"></div></div>
+    <div id="stamina"><div id="stamina-bar"></div></div>
+    <div id="cooldown"></div>
+    <div id="toast"></div>
+    <div id="help">ZQSD/WASD : bouger · Maj : courir · E : interagir · Entrée : chat · Clic : verrouiller la souris</div>
+    <div id="red-flash"></div>
+  </div>
+
+  <!-- Commandes tactiles (visibles seulement sur téléphone / tablette) -->
+  <div id="touch-ui" class="hidden">
+    <div id="t-joy"><div id="t-knob"></div></div>
+    <div id="t-buttons">
+      <button id="t-chat" class="t-small">💬</button>
+      <button id="t-sab" class="t-btn hidden">🛠️ Saboter</button>
+      <button id="t-form" class="t-btn hidden">👹 Monstre</button>
+      <button id="t-catch" class="t-btn t-red hidden">✋ Attraper</button>
+      <button id="t-run" class="t-btn">🏃 Courir</button>
+      <button id="t-act" class="t-btn t-main">E<br><small>Agir</small></button>
+    </div>
+  </div>
+  <div id="rotate-hint">📱↻ Tourne ton téléphone en mode paysage pour jouer</div>
+
+  <div id="chat" class="hidden">
+    <div id="chat-log"></div>
+    <input id="chat-input" maxlength="140" placeholder="Écris un message… (Entrée pour envoyer, Échap pour fermer)" autocomplete="off" />
+  </div>
+
+  <div id="clue-popup" class="overlay hidden">
+    <div class="paper"><p id="clue-text"></p><button id="clue-close">OK (E)</button></div>
+  </div>
+
+  <div id="keypad" class="overlay hidden">
+    <div class="keypad">
+      <div class="kp-title">PORTE DE SORTIE</div>
+      <div id="kp-screen">____</div>
+      <div class="kp-grid" id="kp-grid"></div>
+      <button id="kp-close" class="link">Fermer (Échap)</button>
+    </div>
+  </div>
+
+  <div id="end" class="overlay hidden">
+    <div class="panel wide">
+      <h1 id="end-title"></h1>
+      <p id="end-text"></p>
+      <button id="btn-back" class="big">Retour au salon</button>
+      <p id="end-wait" class="hint">En attente de l'admin…</p>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
