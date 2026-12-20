@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>L'Usine Imposteur</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="style.css" />
@@ -73,6 +73,20 @@
     <div id="help">ZQSD/WASD : bouger · Maj : courir · E : interagir · Entrée : chat · Clic : verrouiller la souris</div>
     <div id="red-flash"></div>
   </div>
+
+  <!-- Commandes tactiles (visibles seulement sur téléphone / tablette) -->
+  <div id="touch-ui" class="hidden">
+    <div id="t-joy"><div id="t-knob"></div></div>
+    <div id="t-buttons">
+      <button id="t-chat" class="t-small">💬</button>
+      <button id="t-sab" class="t-btn hidden">🛠️ Saboter</button>
+      <button id="t-form" class="t-btn hidden">👹 Monstre</button>
+      <button id="t-catch" class="t-btn t-red hidden">✋ Attraper</button>
+      <button id="t-run" class="t-btn">🏃 Courir</button>
+      <button id="t-act" class="t-btn t-main">E<br><small>Agir</small></button>
+    </div>
+  </div>
+  <div id="rotate-hint">📱↻ Tourne ton téléphone en mode paysage pour jouer</div>
 
   <div id="chat" class="hidden">
     <div id="chat-log"></div>

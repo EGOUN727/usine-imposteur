@@ -159,7 +159,9 @@ function stopDrone() { if (drone) { drone.o1.stop(); drone.o2.stop(); drone = nu
 // ------------------------------------------------------------ 3D
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+if (IS_TOUCH) document.body.classList.add('touch');
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x030303);
@@ -472,6 +474,8 @@ function enterGame(r) {
   showScreen(null);
   for (const o of ['clue-popup', 'keypad', 'end']) $(o).classList.add('hidden');
   $('hud').classList.remove('hidden'); $('chat').classList.remove('hidden');
+  if (IS_TOUCH) $('touch-ui').classList.remove('hidden');
+  document.body.classList.add('ingame');
   $('chat-log').innerHTML = '';
   const badge = $('role-badge');
   badge.className = role;
@@ -482,11 +486,14 @@ function enterGame(r) {
   scene.fog.color.set(0x030303); scene.background.set(0x030303);
   ambient.intensity = 0.55; flashlight.visible = true;
   startDrone();
+  updateTouchButtons();
   try { canvas.requestPointerLock(); } catch { /* le joueur cliquera */ }
 }
 function exitGame() {
   inGame = false; gs = null;
   $('hud').classList.add('hidden'); $('chat').classList.add('hidden'); $('chat').classList.remove('open');
+  $('touch-ui').classList.add('hidden');
+  document.body.classList.remove('ingame');
   for (const o of ['clue-popup', 'keypad', 'end']) $(o).classList.add('hidden');
   for (const o of pobjs.values()) scene.remove(o.group);
   pobjs.clear();
@@ -532,7 +539,16 @@ socket.on('chat', (msg) => {
   setTimeout(() => div.classList.add('old'), 12000);
 });
 
+function updateTouchButtons() {
+  const m = role === 'monstre';
+  $('t-form').classList.toggle('hidden', !m);
+  $('t-sab').classList.toggle('hidden', !m || myForm);
+  $('t-catch').classList.toggle('hidden', !m || !myForm);
+  $('t-run').classList.toggle('hidden', myForm);
+  $('t-form').textContent = myForm ? '🙂 Humain' : '👹 Monstre';
+}
 function setMyLook(on) {
+  setTimeout(updateTouchButtons, 0);
   scene.fog.color.set(on ? 0x1a0000 : 0x030303); scene.background.set(on ? 0x1a0000 : 0x030303);
   ambient.intensity = on ? 3.2 : 0.55; flashlight.visible = !on;
   $('role-badge').textContent = on ? '👹 MONSTRE (transformé) — F : attraper · maintiens T : redevenir humain' : '👹 MONSTRE (déguisé) — maintiens T : te transformer · G : saboter';
@@ -764,6 +780,7 @@ function update(dt, raw = dt) {
     if (keys.KeyS || keys.ArrowDown) fz -= 1;
     if (keys.KeyA || keys.ArrowLeft) fx -= 1;
     if (keys.KeyD || keys.ArrowRight) fx += 1;
+    if (joy.active && Math.hypot(joy.x, joy.y) > 0.15) { fx = joy.x; fz = -joy.y; }
     moving = fx !== 0 || fz !== 0;
     const sprint = (keys.ShiftLeft || keys.ShiftRight) && moving && me.stamina > 1 && !myForm;
     me.stamina = Math.max(0, Math.min(100, me.stamina + (sprint ? -28 : 14) * dt));
@@ -903,6 +920,73 @@ function loop() {
 camera.position.set(19 * M.CELL, 1.7, 18 * M.CELL);
 camera.rotation.set(0, -Math.PI / 2 + 0.3, 0, 'YXZ');
 loop();
+
+// ------------------------------------------------------------ Commandes tactiles (téléphone / tablette)
+const joy = { active: false, id: null, cx: 0, cy: 0, x: 0, y: 0 };
+let lookTouch = null;
+(function setupTouch() {
+  const zone = $('t-joy'), knob = $('t-knob');
+  const R = 55;
+  zone.addEventListener('touchstart', (e) => {
+    e.preventDefault(); initAudio();
+    const t = e.changedTouches[0];
+    const r = zone.getBoundingClientRect();
+    joy.active = true; joy.id = t.identifier; joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2;
+    moveJoy(t);
+  }, { passive: false });
+  function moveJoy(t) {
+    let dx = t.clientX - joy.cx, dy = t.clientY - joy.cy;
+    const d = Math.hypot(dx, dy); if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+    joy.x = dx / R; joy.y = dy / R;
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  zone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === joy.id) moveJoy(t);
+  }, { passive: false });
+  const endJoy = (e) => {
+    for (const t of e.changedTouches) if (t.identifier === joy.id) {
+      joy.active = false; joy.x = joy.y = 0; knob.style.transform = '';
+    }
+  };
+  zone.addEventListener('touchend', endJoy); zone.addEventListener('touchcancel', endJoy);
+
+  // Glisser le doigt sur le reste de l'écran : regarder autour
+  canvas.addEventListener('touchstart', (e) => {
+    initAudio();
+    const t = e.changedTouches[0];
+    if (!me.alive || me.escaped) { spectIdx++; return; }
+    lookTouch = { id: t.identifier, x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (lookTouch && t.identifier === lookTouch.id) {
+      me.yaw -= (t.clientX - lookTouch.x) * 0.006;
+      me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - (t.clientY - lookTouch.y) * 0.006));
+      lookTouch.x = t.clientX; lookTouch.y = t.clientY;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { lookTouch = null; });
+
+  // Boutons : on « appuie » sur la touche du clavier correspondante
+  const hold = (id, code, onPress) => {
+    const b = $(id);
+    b.addEventListener('touchstart', (e) => {
+      e.preventDefault(); e.stopPropagation(); initAudio();
+      if (code) keys[code] = true;
+      b.classList.add('down');
+      if (onPress && inGame && me.alive && !me.escaped) onPress();
+    }, { passive: false });
+    const up = (e) => { e.preventDefault(); if (code) keys[code] = false; b.classList.remove('down'); };
+    b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
+  };
+  hold('t-act', 'KeyE', () => interact());
+  hold('t-run', 'ShiftLeft');
+  hold('t-form', 'KeyT');
+  hold('t-catch', null, () => tryCatchKey());
+  hold('t-sab', null, () => trySabotage());
+  hold('t-chat', null, () => { if (!ended) openChat(); });
+})();
 
 // pour les tests
 window.__usine = { me, get gs() { return gs; }, scene, camera, renderer, pobjs, clueObjs, makeMonster };

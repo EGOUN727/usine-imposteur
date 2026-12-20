@@ -77,3 +77,31 @@ button.link { background: none; color: #999; text-decoration: underline; font-si
 .kp-grid button.ok { background: #2a7a3a; }
 .kp-grid button.del { background: #7a2a2a; }
 
+
+/* ---------- Téléphone / tablette ---------- */
+#touch-ui { position: fixed; inset: 0; z-index: 8; pointer-events: none; }
+#t-joy { position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: 28px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); pointer-events: auto; touch-action: none; }
+#t-knob { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(255,255,255,.35); }
+#t-buttons { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: 24px; display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; justify-items: end; pointer-events: none; }
+#t-buttons button { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; margin: 0; }
+.t-btn { min-width: 92px; height: 56px; border-radius: 28px; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.35); font-size: 15px; font-weight: bold; }
+.t-main { width: 86px; height: 86px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(82,183,136,.55); grid-column: 2; }
+.t-red { background: rgba(224,30,60,.75); }
+.t-small { width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.35); font-size: 20px; grid-column: 1 / 3; justify-self: end; }
+#t-buttons button.down { filter: brightness(1.6); transform: scale(.94); }
+#rotate-hint { display: none; }
+body.touch #help, body.touch #crosshair { display: none; }
+body.touch #scene { touch-action: none; }
+body.touch #chat { left: 190px; bottom: auto; top: 110px; width: min(300px, 40vw); }
+body.touch #chat-log { max-height: 120px; font-size: 12px; }
+body.touch #clues-box { width: 190px; font-size: 12px; padding: 6px 8px; }
+body.touch #timer { font-size: 24px; top: 8px; }
+body.touch #role-badge { font-size: 11px; top: 8px; left: 8px; padding: 5px 8px; }
+body.touch #room-name { top: 58px; left: 8px; font-size: 12px; }
+body.touch #prompt { top: auto; bottom: 120px; font-size: 14px; }
+body.touch #stamina { bottom: 8px; }
+body.touch #cooldown { bottom: 18px; }
+body.touch #toast { font-size: 18px; top: 18%; }
+@media (orientation: portrait) {
+  body.touch.ingame #rotate-hint { display: flex; position: fixed; inset: 0; z-index: 50; align-items: center; justify-content: center; text-align: center; padding: 30px; font-size: 22px; background: rgba(0,0,0,.92); }
+}
