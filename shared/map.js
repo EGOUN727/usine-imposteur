@@ -34,12 +34,13 @@ const CORRIDORS = [
   [28, 18, 10, 1], // couloir sombre atelier -> sortie
 ];
 
-// Objets qui bloquent le passage (caisses, tapis roulants, étagères...)
-const PROPS = [
-  [17, 4, 10, 1], [17, 6, 4, 1], [23, 6, 4, 1], // tapis roulants
-  [16, 29, 4, 1], [24, 29, 4, 1], [16, 31, 4, 1], [24, 31, 4, 1], // étagères
-  [18, 15, 2, 2], [24, 19, 2, 2], // établis
-  [37, 6, 3, 2], // tas de peluches
+// Objets qui bloquent le passage (x, y, largeur, hauteur en cases + type pour le dessin)
+export const PROPS = [
+  { x: 17, y: 4, w: 10, h: 1, type: 'tapis' }, { x: 17, y: 6, w: 4, h: 1, type: 'tapis' }, { x: 23, y: 6, w: 4, h: 1, type: 'tapis' },
+  { x: 16, y: 29, w: 4, h: 1, type: 'etagere' }, { x: 24, y: 29, w: 4, h: 1, type: 'etagere' },
+  { x: 16, y: 31, w: 4, h: 1, type: 'etagere' }, { x: 24, y: 31, w: 4, h: 1, type: 'etagere' },
+  { x: 18, y: 15, w: 2, h: 2, type: 'etabli' }, { x: 24, y: 19, w: 2, h: 2, type: 'etabli' },
+  { x: 37, y: 6, w: 3, h: 2, type: 'peluches' },
 ];
 
 export const DOOR_CELLS = [[46, 17], [46, 18]];
@@ -67,7 +68,7 @@ function buildGrid() {
   };
   for (const r of ROOMS) carve(r.x, r.y, r.w, r.h, FLOOR);
   for (const c of CORRIDORS) carve(c[0], c[1], c[2], c[3], FLOOR);
-  for (const p of PROPS) carve(p[0], p[1], p[2], p[3], PROP);
+  for (const p of PROPS) carve(p.x, p.y, p.w, p.h, PROP);
   // caisses dans les coins des pièces (sauf hall, atelier et sortie)
   for (const r of ROOMS) {
     if (['hall', 'sortie', 'atelier'].includes(r.id)) continue;

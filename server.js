@@ -9,8 +9,10 @@ import * as M from './shared/map.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/shared', express.static(path.join(__dirname, 'shared')));
+// no-cache : les téléphones vérifient toujours s'il y a une nouvelle version du jeu
+const noCache = { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') };
+app.use(express.static(path.join(__dirname, 'public'), noCache));
+app.use('/shared', express.static(path.join(__dirname, 'shared'), noCache));
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
 const http = createServer(app);
 const io = new Server(http);

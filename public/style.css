@@ -92,16 +92,35 @@ button.link { background: none; color: #999; text-decoration: underline; font-si
 #rotate-hint { display: none; }
 body.touch #help, body.touch #crosshair { display: none; }
 body.touch #scene { touch-action: none; }
-body.touch #chat { left: 190px; bottom: auto; top: 110px; width: min(300px, 40vw); }
-body.touch #chat-log { max-height: 120px; font-size: 12px; }
+body.touch #chat { display: none; }
+body.touch #chat.open { display: flex; flex-direction: column; left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: min(520px, 80vw); max-height: 86vh; background: rgba(10,8,9,.95); border: 2px solid #5a1a24; border-radius: 12px; padding: 8px; }
+body.touch #chat.open #chat-log { max-height: 52vh; font-size: 13px; }
+body.touch #chat.open #chat-close { display: block; }
+#chat-close { display: none; align-self: flex-end; margin: 0 0 4px; color: #ccc; }
+#chat-ticker { display: none; }
+body.touch #chat-ticker { display: block; position: absolute; bottom: 14px; left: 200px; max-width: calc(100% - 440px); font-size: 12px; background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .4s; }
+body.touch #chat-ticker.show { opacity: 1; }
+#t-badge { position: absolute; top: -4px; right: -4px; background: #e01e3c; color: #fff; font-size: 11px; font-weight: bold; border-radius: 10px; padding: 1px 6px; }
+.t-small { position: relative; }
 body.touch #clues-box { width: 190px; font-size: 12px; padding: 6px 8px; }
 body.touch #timer { font-size: 24px; top: 8px; }
 body.touch #role-badge { font-size: 11px; top: 8px; left: 8px; padding: 5px 8px; }
-body.touch #room-name { top: 58px; left: 8px; font-size: 12px; }
+body.touch #room-name { top: 50px; left: 8px; font-size: 12px; }
 body.touch #prompt { top: auto; bottom: 120px; font-size: 14px; }
 body.touch #stamina { bottom: 8px; }
 body.touch #cooldown { bottom: 18px; }
-body.touch #toast { font-size: 18px; top: 18%; }
+body.touch #toast { font-size: 14px; top: 16%; width: 60%; }
 @media (orientation: portrait) {
   body.touch.ingame #rotate-hint { display: flex; position: fixed; inset: 0; z-index: 50; align-items: center; justify-content: center; text-align: center; padding: 30px; font-size: 22px; background: rgba(0,0,0,.92); }
 }
+
+#boot-error { position: fixed; inset: 0; z-index: 100; background: #1a0508; color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; font-size: 18px; line-height: 1.4; }
+#boot-error.hidden { display: none; }
+
+/* Effets d'image : vignette sombre + grain de vieux film */
+#fx-vignette { position: fixed; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55) 85%, rgba(0,0,0,.85)); }
+#fx-grain { position: fixed; inset: -50%; pointer-events: none; z-index: 3; opacity: .09; animation: grain .6s steps(4) infinite; }
+@keyframes grain { 0% { transform: translate(0,0); } 25% { transform: translate(-5%,3%); } 50% { transform: translate(4%,-4%); } 75% { transform: translate(-3%,-2%); } 100% { transform: translate(2%,5%); } }
+#sound-btn { position: fixed; z-index: 40; right: 12px; bottom: 12px; width: 44px; height: 44px; border-radius: 50%; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.3); font-size: 18px; padding: 0; margin: 0; }
+body.ingame #sound-btn { bottom: auto; top: 130px; right: 14px; width: 36px; height: 36px; font-size: 15px; }
+body.ingame:not(.touch) #sound-btn { top: auto; bottom: 46px; }

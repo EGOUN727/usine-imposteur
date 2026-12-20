@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>L'Usine Imposteur</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="style.css" />
-  <script type="importmap">
-    { "imports": { "three": "/vendor/three.module.js" } }
-  </script>
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="fx-vignette"></div>
+  <div id="fx-grain"></div>
+  <button id="sound-btn" title="Son">🔊</button>
 
   <!-- Écran 1 : pseudo -->
   <div id="screen-name" class="screen">
@@ -70,6 +70,7 @@
     <div id="stamina"><div id="stamina-bar"></div></div>
     <div id="cooldown"></div>
     <div id="toast"></div>
+    <div id="chat-ticker"></div>
     <div id="help">ZQSD/WASD : bouger · Maj : courir · E : interagir · Entrée : chat · Clic : verrouiller la souris</div>
     <div id="red-flash"></div>
   </div>
@@ -78,7 +79,7 @@
   <div id="touch-ui" class="hidden">
     <div id="t-joy"><div id="t-knob"></div></div>
     <div id="t-buttons">
-      <button id="t-chat" class="t-small">💬</button>
+      <button id="t-chat" class="t-small">💬<span id="t-badge" class="hidden">0</span></button>
       <button id="t-sab" class="t-btn hidden">🛠️ Saboter</button>
       <button id="t-form" class="t-btn hidden">👹 Monstre</button>
       <button id="t-catch" class="t-btn t-red hidden">✋ Attraper</button>
@@ -89,6 +90,7 @@
   <div id="rotate-hint">📱↻ Tourne ton téléphone en mode paysage pour jouer</div>
 
   <div id="chat" class="hidden">
+    <button id="chat-close" class="link">✕ Fermer le chat</button>
     <div id="chat-log"></div>
     <input id="chat-input" maxlength="140" placeholder="Écris un message… (Entrée pour envoyer, Échap pour fermer)" autocomplete="off" />
   </div>
@@ -115,7 +117,20 @@
     </div>
   </div>
 
+  <div id="boot-error" class="hidden"></div>
+  <script>
+    // Si le jeu plante (vieux navigateur, problème 3D...), on affiche l'erreur à l'écran
+    function showBootError(msg) {
+      var d = document.getElementById('boot-error');
+      d.innerHTML = '<b>Oups, le jeu n\'a pas pu démarrer sur cet appareil.</b><br>' + msg +
+        '<br><br>Essaie de mettre à jour ton navigateur (Chrome ou Safari), puis recharge la page.<br><small>Envoie une capture de ce message à Claude si ça continue.</small>';
+      d.classList.remove('hidden');
+    }
+    window.addEventListener('error', function (e) { if (!window.__usineLoaded) showBootError(String(e.message || e)); });
+    window.addEventListener('unhandledrejection', function (e) { if (!window.__usineLoaded) showBootError(String(e.reason)); });
+    setTimeout(function () { if (!window.__usineLoaded) showBootError('Le jeu ne s\'est pas chargé (navigateur trop ancien ?).'); }, 8000);
+  </script>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="game.js"></script>
+  <script type="module" src="game.js?v=4"></script>
 </body>
 </html>
