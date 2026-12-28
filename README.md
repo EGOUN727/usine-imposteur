@@ -3,21 +3,21 @@
 Jeu d'horreur multijoueur dans le navigateur : un mélange d'Among Us et de Poppy Playtime.
 
 ## Les règles
-- De 3 à 10 joueurs dans une immense usine de jouets abandonnée. Seuls les salons privés existent : on les rejoint avec un code.
-- **5 minutes** pour trouver les **4 chiffres du code** et ouvrir la porte tout au fond de l'usine.
-- Le code **change à chaque partie**. Les indices sont cachés dans les pièces : post-it, tableau à craie (un calcul), machine à réparer, lettres écrites à l'envers.
-- L'un des joueurs est un **monstre déguisé**. Sous sa forme humaine, il ressemble à tout le monde (avec son pseudo). Il peut :
-  - mentir dans le chat (donner un faux chiffre),
-  - cacher un indice ailleurs ou casser une machine (touche G),
-  - se **transformer en monstre** (maintenir T). Transformé, **son pseudo disparaît** : personne ne sait qui c'est. Il est plus rapide et peut attraper les ouvriers (touche F, une attaque toutes les 3 s).
-  - **redevenir humain** (maintenir T de nouveau) : son pseudo réapparaît. Il faut attendre 4 s entre deux transformations.
-- On **ne peut pas tuer** le monstre. Pour gagner, il faut deviner qui c'est et ne jamais rester seul avec lui.
-- **Victoire des ouvriers** : **tous** les ouvriers encore vivants sont sortis par la porte.
-- **Victoire du monstre** : les 5 minutes sont écoulées alors qu'il reste quelqu'un dans l'usine, ou il a attrapé tout le monde.
+- De 3 à 10 joueurs, salons privés avec un code. L'un des joueurs est un **monstre déguisé**. Une partie dure **5 minutes** maximum.
+- **Acte 1** : trouver les 2 premiers chiffres du code.
+- **Acte 2** : panne de courant ! Il faut réparer le disjoncteur (salle des machines, sinon retour après 45 s). Les 2 derniers indices apparaissent.
+- **Acte 3** : après le bon code, la porte met 20 s à s'ouvrir et le monstre est enragé. **Tous** les ouvriers vivants doivent sortir.
+- Le monstre se transforme quand il veut, aussi longtemps qu'il veut, et sans pseudo. Redevenu humain, il a les **yeux rouges pendant 10 s**.
+- **Le sacrifice (une seule fois par partie)** : touche V ou 🩸. Vote de 15 s ; si la majorité dit oui, 30 s de discussion, puis la roue désigne quelqu'un, qui choisit qui meurt. Si c'est le monstre, les ouvriers gagnent. Sinon, un innocent est mort. Le chrono est arrêté pendant le sacrifice.
+- Un ouvrier attrapé devient une **poupée** : un ami a 45 s pour le découdre. La deuxième fois, c'est définitif.
+- **Flash** (piles à ramasser) : aveugle le monstre 4 s, ou teste un suspect (yeux rouges si c'est lui).
+- Les morts peuvent **hanter** les lumières. On gagne de l'XP pour débloquer des chapeaux.
+
+Tous ces temps se règlent en bas de `shared/map.js`.
 
 ## Les commandes
-ZQSD ou WASD : bouger · Souris : regarder · Maj : courir · E : interagir · Entrée : chat · Clic : verrouiller la souris.
-Le monstre : maintenir T pour se transformer ou redevenir humain, F pour attraper (seulement transformé), G pour saboter.
+ZQSD/WASD : bouger · Souris : regarder · Maj : courir · E : agir (maintenir pour réparer ou sauver) · F : flash · M : plan · V : sacrifice · Entrée : chat · Échap : paramètres.
+Monstre : maintenir T pour se transformer, F pour attraper, G pour saboter.
 
 ## Lancer le jeu sur ton ordinateur
 1. Installe Node.js (version 18 ou plus).
