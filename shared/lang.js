@@ -180,6 +180,8 @@ export const STR = {
     formOn: "👹 Transformé",
     botAccuse: ['C\'est {name}, j\'en suis sûr !', '{name} est bizarre depuis le début…', 'Je dis {name}'],
     botUnsure: ['Je sais pas du tout…', 'C\'est pas moi !', 'Moi je cherchais les indices'],
+    introGo: "Clique pour commencer",
+    introSkip: "Clique pour passer",
     bootFail: 'Oups, le jeu n\'a pas pu démarrer sur cet appareil.',
   },
   en: {
@@ -353,6 +355,8 @@ export const STR = {
     formOn: "👹 Transformed",
     botAccuse: ['It\'s {name}, I\'m sure!', '{name} has been weird from the start…', 'I say {name}'],
     botUnsure: ['I have no idea…', 'It\'s not me!', 'I was looking for clues'],
+    introGo: "Click to start",
+    introSkip: "Click to skip",
     bootFail: 'Oops, the game could not start on this device.',
   },
 };
