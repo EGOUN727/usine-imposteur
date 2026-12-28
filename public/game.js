@@ -1,6 +1,7 @@
 // L'Usine Imposteur — le jeu dans le navigateur
 import * as THREE from '/vendor/three.module.js';
 import * as M from '/shared/map.js';
+import { tr, STR } from '/shared/lang.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -8,8 +9,60 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* rien */ } },
 };
 const socket = io();
+const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+// ------------------------------------------------------------ Paramètres (enregistrés sur l'appareil)
+const DEFAULTS = {
+  sens: 1, invert: false, fov: 75, master: 80, music: 60, sfx: 80,
+  quality: IS_TOUCH ? 'med' : 'high', grain: true,
+  lang: (navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en',
+};
+let settings = { ...DEFAULTS };
+try { Object.assign(settings, JSON.parse(store.get('usine-settings') || '{}')); } catch { /* rien */ }
+if (!STR[settings.lang]) settings.lang = 'fr';
+const saveSettings = () => store.set('usine-settings', JSON.stringify(settings));
+const t = (key, params) => tr(settings.lang, key, params);
+
+// Met toutes les phrases de la page dans la bonne langue
+function applyLang() {
+  document.documentElement.lang = settings.lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of document.querySelectorAll('[data-i18n-html]')) el.innerHTML = t(el.dataset.i18nHtml);
+  for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
+  const ctrl = t(IS_TOUCH ? 'controlsTouch' : 'controlsPc');
+  $('lobby-controls').innerHTML = ctrl; $('howto-controls').innerHTML = ctrl;
+  $('gear-btn').title = t('settings').replace(/^\S+\s+/, '');
+  renderLocker();
+  if (lobby) renderLobby();
+  if (typeof renderClues === 'function' && inGame) renderClues();
+  if (inGame) { setBadge(); updateTouchButtons(); }
+  socket.emit('lang', settings.lang);
+}
+
+// ------------------------------------------------------------ Niveau et chapeaux (gardés sur l'appareil)
+let progress = { xp: 0, hat: 'helmet' };
+try { Object.assign(progress, JSON.parse(store.get('usine-progress') || '{}')); } catch { /* rien */ }
+const HAT_ICON = { helmet: '⛑️', party: '🎉', bunny: '🐰', top: '🎩', horns: '😈', halo: '😇', crown: '👑' };
+const xpFor = (lvl) => 60 * lvl * (lvl - 1); // niveau 2 = 120 XP, niveau 3 = 360 XP...
+const levelOf = (xp) => { let l = 1; while (xp >= xpFor(l + 1)) l++; return l; };
+function renderLocker() {
+  const l = levelOf(progress.xp), a = xpFor(l), b = xpFor(l + 1);
+  $('lk-level').textContent = t('level', { n: l });
+  $('lk-fill').style.width = (progress.xp - a) / (b - a) * 100 + '%';
+  const box = $('lk-hats'); box.innerHTML = '';
+  for (const [id, need] of M.HATS) {
+    const btn = document.createElement('button');
+    if (l < need) { btn.className = 'locked'; btn.textContent = '🔒 ' + t('unlock', { n: need }); }
+    else {
+      btn.textContent = HAT_ICON[id]; btn.classList.toggle('on', progress.hat === id);
+      btn.onclick = () => { progress.hat = id; store.set('usine-progress', JSON.stringify(progress)); setHat(menuWorker, id); renderLocker(); };
+    }
+    box.appendChild(btn);
+  }
+}
 
 // ------------------------------------------------------------ État
+let formReadyAt = 0, formEndAt = 0, stunnedUntil = 0, hauntAt = 0, blackoutUntil = 0, foundDigits = new Set(), mapOpen = false, shake = 0;
 let myName = store.get('usine-pseudo') || '';
 let myId = null;
 let lobby = null;
@@ -29,43 +82,47 @@ let bob = 0;
 
 // ------------------------------------------------------------ Écrans
 function showScreen(id) {
-  for (const s of ['screen-name', 'screen-menu', 'screen-lobby']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['screen-home', 'screen-lobby']) $(s).classList.toggle('hidden', s !== id);
 }
-const overlayOpen = () => ['clue-popup', 'keypad', 'end'].some((o) => !$(o).classList.contains('hidden'));
+const overlayOpen = () => ['clue-popup', 'keypad', 'end', 'settings', 'howto'].some((o) => !$(o).classList.contains('hidden'));
 const chatOpen = () => $('chat').classList.contains('open');
 
 $('name-input').value = myName;
-$('name-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('name-ok').click(); });
-$('name-ok').onclick = () => {
+function readName() {
   const n = $('name-input').value.replace(/[<>]/g, '').trim().slice(0, 14);
-  if (!n) { $('name-input').focus(); return; }
+  if (!n) { $('menu-error').textContent = t('needName'); $('name-input').focus(); return null; }
   myName = n; store.set('usine-pseudo', n);
-  $('menu-name').textContent = n;
-  showScreen('screen-menu');
-  initAudio();
-};
-$('btn-rename').onclick = () => showScreen('screen-name');
+  return n;
+}
+$('name-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-create').focus(); });
 $('btn-create').onclick = () => {
   initAudio();
-  socket.emit('create', { name: myName }, (r) => {
+  if (!readName()) return;
+  socket.emit('create', { name: myName, lang: settings.lang, hat: progress.hat }, (r) => {
     if (r.error) { $('menu-error').textContent = r.error; return; }
-    myId = r.you;
+    myId = r.you; $('menu-error').textContent = '';
   });
 };
 $('code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
 $('btn-join').onclick = () => {
   initAudio();
+  if (!readName()) return;
   const code = $('code-input').value.trim().toUpperCase();
-  if (code.length !== 4) { $('menu-error').textContent = 'Le code fait 4 lettres.'; return; }
-  socket.emit('join', { name: myName, code }, (r) => {
+  if (code.length !== 4) { $('menu-error').textContent = t('codeLen'); return; }
+  socket.emit('join', { name: myName, code, lang: settings.lang, hat: progress.hat }, (r) => {
     if (r.error) { $('menu-error').textContent = r.error; return; }
     myId = r.you; $('menu-error').textContent = '';
   });
 };
+$('btn-howto').onclick = () => $('howto').classList.remove('hidden');
+$('howto-close').onclick = () => $('howto').classList.add('hidden');
+$('btn-settings').onclick = () => openSettings();
+$('gear-btn').onclick = (e) => { e.stopPropagation(); openSettings(); };
 $('btn-addbot').onclick = () => socket.emit('addBot');
 $('btn-start').onclick = () => socket.emit('start', (r) => { if (r && r.error) $('lobby-error').textContent = r.error; });
-$('btn-leave').onclick = () => { socket.emit('leave'); lobby = null; showScreen('screen-menu'); };
+$('btn-leave').onclick = () => { socket.emit('leave'); lobby = null; showScreen('screen-home'); };
 $('btn-back').onclick = () => socket.emit('backToLobby');
+$('btn-again').onclick = () => socket.emit('again', (r) => { if (r && r.error) { socket.emit('backToLobby'); } });
 
 socket.on('lobby', (info) => {
   lobby = info;
@@ -76,6 +133,7 @@ socket.on('lobby', (info) => {
   }
   if (info.state === 'end') {
     $('btn-back').classList.toggle('hidden', info.adminId !== myId);
+    $('btn-again').classList.toggle('hidden', info.adminId !== myId);
     $('end-wait').classList.toggle('hidden', info.adminId === myId);
   }
 });
@@ -91,7 +149,7 @@ function renderLobby() {
   for (const p of lobby.players) {
     const li = document.createElement('li');
     const name = document.createElement('span');
-    name.textContent = (p.id === lobby.adminId ? '👑 ' : '') + p.name + (p.bot ? ' 🤖' : '') + (p.id === myId ? ' (toi)' : '');
+    name.textContent = (p.id === lobby.adminId ? '👑 ' : '') + p.name + (p.bot ? ' 🤖' : '') + (p.id === myId ? ' ' + t('you') : '');
     li.appendChild(name);
     if (admin && p.bot) {
       const b = document.createElement('button');
@@ -101,12 +159,39 @@ function renderLobby() {
     }
     ul.appendChild(li);
   }
-  $('btn-start').textContent = `Lancer la partie (${lobby.players.length}/10)`;
+  $('btn-start').textContent = t('start', { n: lobby.players.length });
 }
+
+// ------------------------------------------------------------ Écran Paramètres
+function openSettings() {
+  initAudio();
+  if (document.pointerLockElement) document.exitPointerLock();
+  syncSettingsUI();
+  $('settings').classList.remove('hidden');
+}
+function closeSettings() { $('settings').classList.add('hidden'); relock(); }
+function syncSettingsUI() {
+  $('st-sens').value = settings.sens; $('st-sens-v').textContent = settings.sens.toFixed(1) + '×';
+  $('st-invert').checked = settings.invert;
+  $('st-fov').value = settings.fov; $('st-fov-v').textContent = settings.fov + '°';
+  for (const k of ['master', 'music', 'sfx']) { $('st-' + k).value = settings[k]; $('st-' + k + '-v').textContent = settings[k] + '%'; }
+  $('st-grain').checked = settings.grain;
+  for (const b of $('st-quality').children) b.classList.toggle('on', b.dataset.v === settings.quality);
+  for (const b of $('st-lang').children) b.classList.toggle('on', b.dataset.v === settings.lang);
+}
+function setSetting(k, v) { settings[k] = v; saveSettings(); applySettings(k); syncSettingsUI(); }
+$('st-sens').oninput = (e) => setSetting('sens', +e.target.value);
+$('st-invert').onchange = (e) => setSetting('invert', e.target.checked);
+$('st-fov').oninput = (e) => setSetting('fov', +e.target.value);
+for (const k of ['master', 'music', 'sfx']) $('st-' + k).oninput = (e) => setSetting(k, +e.target.value);
+$('st-grain').onchange = (e) => setSetting('grain', e.target.checked);
+for (const b of $('st-quality').children) b.onclick = () => setSetting('quality', b.dataset.v);
+for (const b of $('st-lang').children) b.onclick = () => setSetting('lang', b.dataset.v);
+$('st-reset').onclick = () => { const lang = settings.lang; settings = { ...DEFAULTS, lang }; saveSettings(); applySettings('all'); syncSettingsUI(); };
+$('st-close').onclick = () => closeSettings();
 
 // ------------------------------------------------------------ Son et musique (tout est fabriqué par le code)
 let ac = null, master = null, sfxBus = null, musicBus = null, ambBus = null, reverb = null, noiseBuf = null;
-let muted = store.get('usine-muted') === '1';
 function makeImpulse(seconds, decay) {
   const len = ac.sampleRate * seconds, buf = ac.createBuffer(2, len, ac.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -120,10 +205,10 @@ function initAudio() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    master = gainNode(muted ? 0 : 0.7, ac.destination);
+    master = gainNode(settings.master / 100 * 0.8, ac.destination);
     reverb = ac.createConvolver(); reverb.buffer = makeImpulse(3, 2.2);
     reverb.connect(gainNode(0.7, master));
-    sfxBus = gainNode(1, master); sfxBus.connect(gainNode(0.2, reverb));
+    sfxBus = gainNode(settings.sfx / 100, master); sfxBus.connect(gainNode(0.2, reverb));
     musicBus = gainNode(0, master); musicBus.connect(gainNode(0.8, reverb));
     ambBus = gainNode(0, reverb); // les bruits lointains passent surtout par l'écho
     ambBus.connect(gainNode(0.25, master));
@@ -161,6 +246,12 @@ const sfx = {
   reveal() { tone(70, 2.2, 'sawtooth', 0.25, 30); tone(105, 2, 'sawtooth', 0.15, 45); noise(1.5, 0.3, 500, 'bandpass', 0, null, 2); tone(1200, 1.5, 'sine', 0.06, 1180, 0.2); },
   win() { [523, 659, 784, 1046].forEach((f, k) => tone(f, 0.6, 'triangle', 0.14, null, k * 0.15)); },
   lose() { [440, 415, 392, 370, 349].forEach((f, k) => tone(f, 0.7, 'sawtooth', 0.08, null, k * 0.3)); },
+  siren() { for (let k = 0; k < 9; k++) tone(420, 1.0, 'square', 0.05, 760, k * 2.1); },
+  flash() { noise(0.18, 0.4, 5000, 'highpass'); tone(2400, 0.5, 'sine', 0.08, 6000); },
+  battery() { tone(660, 0.12, 'square', 0.06); tone(990, 0.2, 'square', 0.06, null, 0.1); },
+  haunt(v) { [1046, 1174, 988, 1318, 932].forEach((f, i) => tone(f, 0.2, 'triangle', 0.16 * v, f * 0.9, i * 0.12)); noise(1.4, 0.2 * v, 400, 'bandpass', 0, null, 6); },
+  power(on) { if (on) { tone(60, 0.9, 'sawtooth', 0.15, 120); } else { tone(220, 1.6, 'sawtooth', 0.2, 28); noise(0.3, 0.4, 900); } },
+  stitch() { noise(0.05, 0.12, 3000, 'bandpass', 0, null, 4); },
   key(n) { tone(700 + n * 80, 0.06, 'square', 0.05); },
 };
 
@@ -192,10 +283,10 @@ const music = {
     if (!ac) return;
     const t = ac.currentTime;
     musicBus.gain.cancelScheduledValues(t); musicBus.gain.setValueAtTime(musicBus.gain.value, t);
-    musicBus.gain.linearRampToValueAtTime(m === 'menu' ? 0.5 : m === 'game' ? 0.32 : 0, t + 2);
+    musicBus.gain.linearRampToValueAtTime((m === 'menu' ? 0.5 : m === 'game' ? 0.32 : 0) * settings.music / 100, t + 2);
     this.pad.gain.cancelScheduledValues(t); this.pad.gain.setValueAtTime(this.pad.gain.value, t);
     this.pad.gain.linearRampToValueAtTime(m === 'game' ? 0.25 : 0, t + 3);
-    ambBus.gain.setValueAtTime(m === 'game' ? 1 : 0, t);
+    ambBus.gain.setValueAtTime(m === 'game' ? settings.sfx / 100 : 0, t);
     if (m !== 'game') this.setChase(0);
   },
   setChase(level) {
@@ -203,7 +294,7 @@ const music = {
     this.chase = level;
     const t = ac.currentTime;
     this.chaseG.gain.cancelScheduledValues(t); this.chaseG.gain.setValueAtTime(this.chaseG.gain.value, t);
-    this.chaseG.gain.linearRampToValueAtTime(level * 0.55, t + 0.6);
+    this.chaseG.gain.linearRampToValueAtTime(level * 0.55 * settings.music / 100, t + 0.6);
   },
   bell(f, t, vol) {
     for (const [mult, v, d] of [[1, 1, 1.6], [2.76, 0.35, 0.6], [5.4, 0.12, 0.3]]) {
@@ -252,13 +343,14 @@ const music = {
     }
   },
 };
-function setMuted(m) {
-  muted = m; store.set('usine-muted', m ? '1' : '0');
-  $('sound-btn').textContent = m ? '🔇' : '🔊';
-  if (ac) master.gain.setTargetAtTime(m ? 0 : 0.7, ac.currentTime, 0.1);
+function applyAudioSettings() {
+  if (!ac) return;
+  const now = ac.currentTime;
+  master.gain.setTargetAtTime(settings.master / 100 * 0.8, now, 0.05);
+  sfxBus.gain.setTargetAtTime(settings.sfx / 100, now, 0.05);
+  music.setMode(music.mode);
+  music.chase = -1; // force la mise à jour
 }
-$('sound-btn').textContent = muted ? '🔇' : '🔊';
-$('sound-btn').onclick = (e) => { e.stopPropagation(); initAudio(); setMuted(!muted); };
 document.addEventListener('pointerdown', () => initAudio(), { once: true });
 
 // ------------------------------------------------------------ 3D
@@ -270,7 +362,6 @@ try {
   showBootError('La 3D (WebGL) ne marche pas sur cet appareil.');
   throw err;
 }
-const IS_TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 // grain de film (petite image de bruit qui bouge)
 (() => {
   const c = document.createElement('canvas'); c.width = c.height = 160;
@@ -296,7 +387,7 @@ const ambient = new THREE.AmbientLight(0x8890a0, 0.55);
 scene.add(ambient);
 const flashlight = new THREE.SpotLight(0xfff1d0, 45, 32, 0.5, 0.55, 1);
 flashlight.position.set(0.2, -0.15, 0);
-if (!IS_TOUCH) { flashlight.castShadow = true; flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.camera.near = 0.3; flashlight.shadow.camera.far = 32; flashlight.shadow.bias = -0.002; }
+{ flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.camera.near = 0.3; flashlight.shadow.camera.far = 32; flashlight.shadow.bias = -0.002; }
 camera.add(flashlight);
 flashlight.target.position.set(0, -0.1, -1);
 camera.add(flashlight.target);
@@ -398,6 +489,7 @@ const glowTex = canvasTex(64, (g, s) => {
   g.fillStyle = gr; g.fillRect(0, 0, s, s);
 });
 
+const redTex = canvasTex(64, (g, s) => { const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); gr.addColorStop(0, 'rgba(255,40,30,.9)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); });
 // Affiches et graffitis de l'usine
 const POSTERS = [
   { bg: '#e9c46a', fg: '#7d1a18', lines: ['SOURIEZ !', '☺', 'Les jouets', 'vous regardent'] },
@@ -529,7 +621,7 @@ function buildProp(p) {
 }
 
 function buildWorld() {
-  if (!IS_TOUCH) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25;
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(M.W * M.CELL, M.H * M.CELL), new THREE.MeshLambertMaterial({ map: floorTex }));
@@ -697,6 +789,7 @@ function makeWorker(color) {
   const armL = limb(0.13, 0.62, cloth, -0.4, 1.45, hand()), armR = limb(0.13, 0.62, cloth, 0.4, 1.45, hand());
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.12, 8), skin); neck.position.y = 1.52;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), skin); head.position.y = 1.72;
+  const hatG = new THREE.Group();
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.245, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), helmetMat); helmet.position.y = 1.77;
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 18), helmetMat); brim.position.y = 1.77;
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), new THREE.MeshBasicMaterial({ color: 0xfff3c0 }));
@@ -704,9 +797,33 @@ function makeWorker(color) {
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 4), black); eyeL.position.set(-0.08, 1.73, 0.2);
   const eyeR = eyeL.clone(); eyeR.position.x = 0.08;
   const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.015, 0.01), black); mouth.position.set(0, 1.63, 0.21);
-  g.add(legL, legR, body, belt, strapL, strapR, pocket, armL, armR, neck, head, helmet, brim, lamp, eyeL, eyeR, mouth);
+  g.add(legL, legR, body, belt, strapL, strapR, pocket, armL, armR, neck, head, hatG, eyeL, eyeR, mouth);
+  hatG.add(helmet, brim, lamp);
+  const redGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: redTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  redGlow.scale.set(0.7, 0.4, 1); redGlow.position.set(0, 1.73, 0.26); redGlow.visible = false; g.add(redGlow);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { g, legs: [legL, legR], arms: [armL, armR], tagY: 2.25 };
+  return { g, legs: [legL, legR], arms: [armL, armR], tagY: 2.62, eyes: [eyeL, eyeR], redGlow, hatG, hatBase: [helmet, brim, lamp], red: false };
+}
+const redEye = new THREE.MeshBasicMaterial({ color: 0xff1010, fog: false });
+function setRedEyes(rig, on) {
+  if (!rig.eyes || rig.red === on) return;
+  rig.red = on;
+  for (const e of rig.eyes) { e.material = on ? redEye : black; e.scale.setScalar(on ? 1.5 : 1); }
+  rig.redGlow.visible = on;
+}
+const hairMat = new THREE.MeshLambertMaterial({ color: 0x3a2414 });
+function setHat(rig, id) {
+  const h = rig.hatG;
+  h.clear();
+  if (id === 'helmet' || !HAT_ICON[id]) { h.add(...rig.hatBase); return; }
+  const mk = (geo, color, x, y, z, basic) => { const m = new THREE.Mesh(geo, basic ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); h.add(m); return m; };
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.23, 14, 8, 0, 6.3, 0, 1.35), hairMat); hair.position.y = 1.74; h.add(hair);
+  if (id === 'party') { mk(new THREE.ConeGeometry(0.15, 0.4, 14), 0xb5179e, 0, 2.13, 0); mk(new THREE.SphereGeometry(0.055, 8, 6), 0xffd60a, 0, 2.35, 0); mk(new THREE.TorusGeometry(0.12, 0.02, 6, 16), 0xffd60a, 0, 2.03, 0).rotation.x = 1.57; }
+  else if (id === 'bunny') for (const sx of [-1, 1]) { const e = mk(new THREE.CapsuleGeometry(0.055, 0.32, 4, 8), 0xf4f0ea, sx * 0.1, 2.16, 0); e.rotation.z = -sx * 0.18; const i = mk(new THREE.CapsuleGeometry(0.03, 0.26, 4, 8), 0xff8fab, sx * 0.1, 2.16, 0.04); i.rotation.z = -sx * 0.18; }
+  else if (id === 'top') { mk(new THREE.CylinderGeometry(0.17, 0.16, 0.34, 18), 0x15151a, 0, 2.1, 0); mk(new THREE.CylinderGeometry(0.29, 0.29, 0.03, 20), 0x15151a, 0, 1.94, 0); mk(new THREE.CylinderGeometry(0.172, 0.17, 0.06, 18), 0xb3122e, 0, 1.99, 0); }
+  else if (id === 'horns') for (const sx of [-1, 1]) mk(new THREE.ConeGeometry(0.05, 0.22, 10), 0xc1121f, sx * 0.13, 2.02, 0.03).rotation.z = -sx * 0.45;
+  else if (id === 'halo') mk(new THREE.TorusGeometry(0.19, 0.022, 8, 28), 0xffe98a, 0, 2.16, 0, true).rotation.x = 1.45;
+  else if (id === 'crown') { mk(new THREE.CylinderGeometry(0.2, 0.18, 0.12, 18, 1, true), 0xffc300, 0, 1.97, 0).material.side = THREE.DoubleSide; for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; mk(new THREE.ConeGeometry(0.045, 0.13, 6), 0xffc300, Math.cos(a) * 0.18, 2.09, Math.sin(a) * 0.18); mk(new THREE.SphereGeometry(0.025, 6, 5), 0xe63946, Math.cos(a) * 0.19, 1.98, Math.sin(a) * 0.19); } }
 }
 // Le monstre : une grande peluche déchirée (Isaac pourra le redessiner à son idée !)
 function makeMonster() {
@@ -757,6 +874,7 @@ function makePlayerObj(p) {
   const rig = isM ? makeMonster() : makeWorker(p.color);
   group.add(rig.g);
   let tag = null;
+  if (!isM) setHat(rig, p.hat);
   if (!isM) { tag = makeTag(p.name, '#ffffff'); tag.position.y = rig.tagY; group.add(tag); }
   group.position.set(p.x, 0, p.z);
   return { group, rig, tag, isMonster: isM, tx: p.x, tz: p.z, tr: p.ry, phase: 0, name: p.name };
@@ -771,6 +889,7 @@ function syncPlayers(s) {
     if (!o) { o = makePlayerObj(p); pobjs.set(p.id, o); scene.add(o.group); }
     o.tx = p.x; o.tz = p.z; o.tr = p.ry; o.alive = p.alive; o.escaped = p.escaped;
     o.group.visible = p.alive && !p.escaped;
+    if (!o.isMonster) setRedEyes(o.rig, !!p.red);
   }
   for (const [id, o] of pobjs) if (!seen.has(id)) { scene.remove(o.group); pobjs.delete(id); }
 }
@@ -837,9 +956,11 @@ function syncClues(s) {
 }
 
 // ------------------------------------------------------------ Corps des ouvriers attrapés
-let bodyObjs = [];
+let bodyObjs = [], bodySig = '';
 function syncBodies(s) {
-  if (s.bodies.length === bodyObjs.length) return;
+  const sig = s.bodies.map((b) => b.id + b.x).join();
+  if (sig === bodySig) return;
+  bodySig = sig;
   for (const b of bodyObjs) scene.remove(b);
   bodyObjs = s.bodies.map((b) => {
     const w = makeWorker(b.color);
@@ -854,24 +975,227 @@ function syncBodies(s) {
   });
 }
 
+// ------------------------------------------------------------ Piles, disjoncteur, flash et jumpscare
+const batObjs = new Map();
+function syncBatteries(s) {
+  const seen = new Set();
+  for (const [i, j] of s.batteries) {
+    const k = i + ',' + j; seen.add(k);
+    if (batObjs.has(k)) continue;
+    const g = new THREE.Group(), c = M.cellCenter(i, j);
+    part(G.cyl, new THREE.MeshLambertMaterial({ color: 0x2fbf5a, emissive: 0x0c5a24 }), 0, 0.55, 0, 0.11, 0.34, 0.11, g);
+    part(G.cyl, mats.metal, 0, 0.75, 0, 0.05, 0.07, 0.05, g);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x66ff88, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 }));
+    gl.scale.set(1.1, 1.1, 1); gl.position.y = 0.6; g.add(gl);
+    g.position.set(c.x, 0, c.z); scene.add(g); batObjs.set(k, g);
+  }
+  for (const [k, o] of batObjs) if (!seen.has(k)) { scene.remove(o); batObjs.delete(k); }
+}
+const fuse = M.cellCenter(...M.FUSE_CELL);
+part(G.box, mats.rust, fuse.x, 1.5, fuse.z + 1.35, 0.9, 1.2, 0.25);
+const fuseLamp = part(G.sph, new THREE.MeshBasicMaterial({ color: 0x30ff60 }), fuse.x, 1.9, fuse.z + 1.2, 0.07, 0.07, 0.07);
+part(G.box, new THREE.MeshLambertMaterial({ color: 0xc1121f }), fuse.x, 1.45, fuse.z + 1.18, 0.1, 0.35, 0.12);
+const burst = new THREE.PointLight(0xffffff, 0, 22, 1); burst.position.y = 1.7; scene.add(burst);
+// Le jumpscare : le monstre te saute au visage quand il t'attrape
+const jump = makeMonster(); jump.g.visible = false; jump.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } }); scene.add(jump.g);
+const jumpLight = new THREE.PointLight(0xff5030, 0, 6, 1); scene.add(jumpLight);
+let jumpT = 0;
+function startJump() { jumpT = 1.15; jump.yaw = me.yaw; jump.g.visible = true; }
+function updateJump(dt) {
+  if (jumpT <= 0) return false;
+  jumpT -= dt;
+  const k = Math.min(1, (1.15 - jumpT) / 0.22), d = 2.6 - 1.65 * k, fx = -Math.sin(jump.yaw), fz = -Math.cos(jump.yaw);
+  const j = () => (Math.random() - 0.5) * 0.09 * k;
+  camera.position.set(me.x + j(), 1.62 + j(), me.z + j());
+  camera.rotation.set(j(), jump.yaw + j(), j() * 2, 'YXZ');
+  jump.g.position.set(me.x + fx * d, 1.62 - 2.66, me.z + fz * d); jump.g.rotation.y = jump.yaw;
+  jump.arms[0].rotation.x = jump.arms[1].rotation.x = -1.9 - Math.sin(jumpT * 40) * 0.15;
+  jumpLight.position.set(me.x, 2.1, me.z); jumpLight.intensity = 9;
+  if (jumpT <= 0) { jump.g.visible = false; jumpLight.intensity = 0; }
+  return true;
+}
+function useFlashKey() {
+  if (!inGame || !me.alive || me.escaped || (role === 'monstre' && myForm)) return;
+  if (!myCharges()) { toast(t('noCharge'), 1800); return; }
+  socket.emit('pos', { x: me.x, z: me.z, ry: me.yaw + Math.PI });
+  socket.emit('flash');
+}
+const myState = () => gs && (gs.players.find((p) => p.id === myId) || (role === 'monstre' ? gs.players.find((p) => p.monster) : null));
+const myCharges = () => (myState() || {}).ch || 0;
+function hauntKey() {
+  if (!inGame || me.alive || ended || performance.now() < hauntAt) return;
+  hauntAt = performance.now() + M.HAUNT_MS;
+  socket.emit('haunt', { x: camera.position.x, z: camera.position.z });
+}
+socket.on('flash', (d) => {
+  burst.position.set(d.x, 1.7, d.z); burst.intensity = 90;
+  if (Math.hypot(d.x - me.x, d.z - me.z) < 25) sfx.flash();
+  if (d.stun) {
+    if (role === 'monstre') { stunnedUntil = performance.now() + M.STUN_MS; $('white-flash').style.opacity = 1; setTimeout(() => { $('white-flash').style.opacity = 0; }, 1200); toast(t('youStunned'), 2500); }
+    else toast(t('stunned'), 2500);
+  }
+});
+socket.on('battery', () => { sfx.battery(); toast(t(IS_TOUCH ? 'batteryT' : 'battery'), 2000); });
+socket.on('haunt', (d) => { const q = Math.hypot(d.x - camera.position.x, d.z - camera.position.z); if (q < 30) { blackoutUntil = performance.now() + 2200; sfx.haunt(1 - q / 40); } });
+socket.on('power', (d) => { sfx.power(d.on); toast(d.clues ? t('newClues') : d.on ? (d.by ? t('powerOnBy', { name: escapeHtml(d.by) }) : t('powerOn')) : t('powerOff'), 4000); fuseLamp.material.color.set(d.on ? 0x30ff60 : 0xff2020); });
+socket.on('revived', (d) => {
+  sfx.clue();
+  if (d.id === myId) { me.alive = true; me.stamina = 100; me.pitch = 0; toast(t('youRevived', { by: escapeHtml(d.by) }), 4000); relock(); }
+  else toast(t('revived', { by: escapeHtml(d.by), name: escapeHtml(d.name) }), 3000);
+});
+
+// ------------------------------------------------------------ Le sacrifice
+const sacFrozen = () => !!(gs && gs.sac && gs.sac.phase !== 'vote') || !!sc.on;
+const sc = { on: false, t: 0, g: null, worker: null, mon: null, d: null, said: 0 };
+const altar = M.cellCenter(...M.SAC_CELL);
+const sacLight = new THREE.SpotLight(0xff2030, 0, 16, 0.42, 0.6, 1); sacLight.position.set(altar.x, 5.9, altar.z); sacLight.target.position.set(altar.x, 0, altar.z); scene.add(sacLight, sacLight.target);
+let sacMyVote = null, sacSig = '', wheel = null;
+function proposeSac() {
+  if (!inGame || !me.alive || me.escaped || ended) return;
+  socket.emit('sacPropose', (r) => { if (r && r.error) toast(r.error, 2500); });
+}
+function sacVote(v) { sacMyVote = v; socket.emit('sacVote', v); sfx.key(v ? 4 : 1); }
+socket.on('sac', (d) => {
+  if (d.tp) { firstState = true; for (const k in keys) keys[k] = false; closeKeypad(); closeClue(); if (mapOpen) toggleMap(); }
+  document.body.classList.toggle('sac', ['talk', 'wheel', 'choose', 'scene'].includes(d.phase));
+  if (d.phase === 'vote') { sacMyVote = null; sfx.siren(); }
+  if (d.phase === 'refused') toast(t('sacRefused'), 3000);
+  if (d.phase === 'nobody') toast(t('sacNobody'), 3500);
+  if (d.phase === 'talk') { sfx.reveal(); jumpT = 0; jump.g.visible = false; jumpLight.intensity = 0; }
+  if (d.phase === 'wheel') wheel = { ids: d.ids, k: d.ids.indexOf(d.chooser), t0: performance.now(), last: -1 };
+  if (d.phase === 'choose') { sfx.clue(); if (d.chooser === myId && document.pointerLockElement) document.exitPointerLock(); }
+  if (d.phase === 'scene') startSacScene(d);
+  if (d.phase === 'over') endSacScene();
+});
+function drawWheel() {
+  const cv = $('sac-wheel'), g = cv.getContext('2d'), n = wheel.ids.length, A = Math.PI * 2 / n;
+  const k = Math.min(1, (performance.now() - wheel.t0) / 4600), e = 1 - Math.pow(1 - k, 3);
+  // la flèche est en haut : on arrive pile au milieu de la case tirée au sort
+  const rot = e * (Math.PI * 2 * 6 - (wheel.k + 0.5) * A) - Math.PI / 2;
+  g.clearRect(0, 0, 420, 420); g.save(); g.translate(210, 216);
+  wheel.ids.forEach((id, i) => {
+    const p = gs.players.find((q) => q.id === id) || { name: '?', color: '#555' };
+    g.fillStyle = p.color; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 195, rot + i * A, rot + (i + 1) * A); g.fill(); g.strokeStyle = '#1a0508'; g.lineWidth = 4; g.stroke();
+    g.save(); g.rotate(rot + (i + 0.5) * A); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 5; g.font = 'bold 22px Arial'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.strokeText(p.name, 180, 0, 125); g.fillText(p.name, 180, 0, 125); g.restore();
+  });
+  g.fillStyle = '#1a0508'; g.beginPath(); g.arc(0, 0, 26, 0, 7); g.fill(); g.restore();
+  g.fillStyle = '#ffd60a'; g.beginPath(); g.moveTo(210, 44); g.lineTo(190, 2); g.lineTo(230, 2); g.fill();
+  const tick = Math.floor((rot + 100) / A); if (tick !== wheel.last) { wheel.last = tick; tone(1200, 0.03, 'square', 0.05); }
+}
+function updateSacUI() {
+  const q = gs.sac, box = $('sac');
+  box.classList.toggle('hidden', !q || ended || q.phase === 'scene');
+  $('sac-wheel').style.display = q && q.phase === 'wheel' ? 'block' : 'none';
+  if (!q || q.phase === 'scene') { sacSig = ''; return; }
+  const p = { by: q.by, s: q.left }, ch = gs.players.find((x) => x.id === q.chooser), mine = q.chooser === myId;
+  if (q.phase === 'vote') { setText('sac-title', t('sacVoteT', p)); setText('sac-sub', t('sacVoteS', p)); }
+  else if (q.phase === 'talk') { setText('sac-title', t('sacTalkT')); setText('sac-sub', t('sacTalkS', p)); }
+  else if (q.phase === 'wheel') { setText('sac-title', t('sacWheelT')); setText('sac-sub', ''); if (wheel) drawWheel(); }
+  else { setText('sac-title', mine ? t('sacChooseMe') : t('sacChooseT', { name: ch ? ch.name : '?' })); setText('sac-sub', t(mine ? 'sacChooseMeS' : 'sacChooseS', p)); }
+  const sig = [q.phase, q.yes, q.no, sacMyVote, mine, me.alive, settings.lang].join();
+  if (sig === sacSig) return;
+  sacSig = sig;
+  const btns = $('sac-btns'); btns.innerHTML = '';
+  const add = (txt, cls, fn) => { const b = document.createElement('button'); b.textContent = txt; b.className = cls; b.onclick = fn; btns.appendChild(b); return b; };
+  if (q.phase === 'vote') {
+    const voted = sacMyVote !== null ? sacMyVote : q.voted.includes(myId) ? true : null, can = me.alive && !me.escaped;
+    const y = add(`${t('sacYes')} (${IS_TOUCH ? '' : 'O · '}${q.yes})`, 'yes' + (voted === true ? ' on' : ''), () => sacVote(true)), n = add(`${t('sacNoB')} (${IS_TOUCH ? '' : 'N · '}${q.no})`, voted === false ? 'on' : '', () => sacVote(false));
+    y.disabled = n.disabled = !can;
+  } else if (q.phase === 'choose' && mine) {
+    for (const id of q.ids) { const x = gs.players.find((o) => o.id === id); if (!x || id === myId) continue; const b = add(x.name, '', () => { socket.emit('sacChoose', id); }); b.style.borderColor = x.color; b.style.color = x.color; }
+  }
+}
+// La scène : la lumière rouge tombe, et si c'était lui, le monstre sort du corps... puis meurt
+function startSacScene(d) {
+  endSacScene();
+  sc.on = true; sc.t = 0; sc.d = d; sc.said = 0; sc.g = new THREE.Group(); sc.g.position.set(altar.x, 0, altar.z); sc.g.rotation.y = Math.PI / 2;
+  sc.worker = makeWorker(d.color); setHat(sc.worker, d.hat); sc.g.add(sc.worker.g);
+  if (d.monster) { sc.mon = makeMonster(); sc.mon.g.visible = false; sc.g.add(sc.mon.g); }
+  scene.add(sc.g);
+  sfx.power(false); toast(t('sacScene', { name: escapeHtml(d.name) }), 2600);
+}
+function endSacScene() {
+  if (!sc.on) return;
+  scene.remove(sc.g); sc.on = false; sc.mon = null; sacLight.intensity = 0;
+  for (const o of pobjs.values()) o.group.visible = o.alive && !o.escaped;
+}
+function updateSacScene(dt) {
+  if (!sc.on) return false;
+  sc.t += dt;
+  const T = sc.t, w = sc.worker, own = pobjs.get(sc.d.victim), ease = (a, b) => { const k = Math.max(0, Math.min(1, (T - a) / (b - a))); return k * k * (3 - 2 * k); };
+  if (own) own.group.visible = false;
+  for (const o of pobjs.values()) if (o !== own && o.group.position.distanceTo(camera.position) < 1.6) o.group.visible = false;
+  sacLight.intensity = 140 * ease(0, 0.6);
+  let shakeAmt = 0;
+  if (sc.d.monster) {
+    const m = sc.mon;
+    // 1. il tremble, les yeux rouges  2. le monstre sort du corps  3. il hurle, se débat et s'écroule
+    const tremble = ease(1, 2.6) * (T < 3 ? 1 : 0);
+    w.g.position.x = (Math.random() - 0.5) * 0.12 * tremble; w.arms[0].rotation.z = -tremble * 1.2; w.arms[1].rotation.z = tremble * 1.2;
+    setRedEyes(w, T > 1.2);
+    if (T > 2.8 && sc.said < 1) { sc.said = 1; sfx.scream(0.5); sfx.reveal(); flashRed(700); toast(t('sacMonster', { name: escapeHtml(sc.d.name) }), 5500); }
+    const out = ease(2.8, 3.7), die = ease(5.6, 7.2);
+    m.g.visible = T > 2.8;
+    m.g.scale.set(out, 0.35 + 0.65 * out, out); m.g.position.set(0, 0.9 * (1 - out), 0.75 * out);
+    w.g.rotation.x = -Math.PI / 2 * ease(3, 3.9); w.g.position.y = 0.25 * ease(3, 3.9); w.g.position.z = -0.6 * ease(3, 3.9);
+    const pain = T > 3.7 ? 1 - die : 0;
+    m.arms[0].rotation.x = -2.6 * pain + Math.sin(T * 17) * 0.4 * pain; m.arms[1].rotation.x = -2.6 * pain + Math.cos(T * 19) * 0.4 * pain;
+    m.g.rotation.z = Math.sin(T * 13) * 0.12 * pain + die * 1.5; m.g.position.y += die * 0.25;
+    if (T > 5.6 && sc.said < 2) { sc.said = 2; sfx.scream(0.35); tone(110, 2, 'sawtooth', 0.2, 25); }
+    if (T > 7.2) { const f = 1 - ease(7.2, 8.7); m.g.scale.setScalar(Math.max(0.001, f)); }
+    shakeAmt = 0.05 * out * (1 - die);
+  } else {
+    // il s'écroule, puis... rien
+    const fall = ease(1.6, 2.6);
+    w.g.rotation.x = -Math.PI / 2 * fall; w.g.position.y = 0.25 * fall;
+    if (T > 2.5 && sc.said < 1) { sc.said = 1; noise(0.3, 0.4, 200); }
+    if (T > 5 && sc.said < 2) { sc.said = 2; sfx.lose(); toast(sc.d.victim === myId ? t('sacMine') : t('sacInnocent', { name: escapeHtml(sc.d.name) }), 4500); }
+  }
+  const a = -0.35 + T * 0.07, r = 4.6;
+  camera.position.set(altar.x + Math.cos(a) * r + (Math.random() - 0.5) * shakeAmt, 1.7 + (Math.random() - 0.5) * shakeAmt, altar.z + Math.sin(a) * r);
+  camera.lookAt(altar.x, sc.d.monster && T > 2.8 ? 1.5 : 1.1, altar.z);
+  return true;
+}
+
+// Plan de l'usine (touche M)
+function toggleMap() { if (!inGame) return; mapOpen = !mapOpen; $('map-box').classList.toggle('hidden', !mapOpen); }
+let mapBg = null;
+function drawMap() {
+  const cv = $('map-cv'), g = cv.getContext('2d'), k = 12;
+  if (!mapBg || mapBg.lang !== settings.lang) {
+    mapBg = document.createElement('canvas'); mapBg.width = 600; mapBg.height = 432; mapBg.lang = settings.lang;
+    const b = mapBg.getContext('2d');
+    for (let j = 0; j < M.H; j++) for (let i = 0; i < M.W; i++) {
+      const c = M.GRID[j][i]; if (c === M.WALL) continue;
+      b.fillStyle = c === M.PROP ? '#4a4f58' : c === M.DOOR ? '#ff3344' : c === M.EXIT ? '#5dff7e' : '#2c3a4a'; b.fillRect(i * k, j * k, k, k);
+    }
+    b.fillStyle = '#e8eef5'; b.font = 'bold 12px Arial'; b.textAlign = 'center'; b.textBaseline = 'middle'; b.shadowColor = '#000'; b.shadowBlur = 4;
+    for (const r of M.ROOMS) b.fillText(t('room_' + r.id), (r.x + r.w / 2) * k, (r.y + r.h / 2) * k, r.w * k + 30);
+  }
+  g.clearRect(0, 0, 600, 432); g.drawImage(mapBg, 0, 0);
+  const s = k / M.CELL;
+  if (gs && !gs.power) { g.font = '18px Arial'; g.textAlign = 'center'; g.fillText('⚡', fuse.x * s, fuse.z * s); }
+  g.save(); g.translate(me.x * s, me.z * s); g.rotate(-me.yaw); g.fillStyle = '#ffd60a'; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.fill(); g.restore();
+}
+
 // ------------------------------------------------------------ Partie
-function enterGame(r) {
+function enterGame(r, grace) {
+  if (inGame) exitGame();
+  formReadyAt = performance.now() + (grace || 0); stunnedUntil = 0; blackoutUntil = 0; hauntAt = 0; foundDigits = new Set(); jumpT = 0;
+  fuseLamp.material.color.set(0x30ff60);
   role = r; inGame = true; ended = false; firstState = true; myForm = false;
   me.alive = true; me.escaped = false; me.stamina = 100;
   myClues = []; renderClues(); spectIdx = 0;
-  lastCatch = performance.now();
+  lastCatch = 0;
   showScreen(null);
   for (const o of ['clue-popup', 'keypad', 'end']) $(o).classList.add('hidden');
   $('hud').classList.remove('hidden'); $('chat').classList.remove('hidden');
   if (IS_TOUCH) $('touch-ui').classList.remove('hidden');
   document.body.classList.add('ingame');
   $('chat-log').innerHTML = '';
-  const badge = $('role-badge');
-  badge.className = role;
-  badge.textContent = role === 'monstre' ? '👹 MONSTRE (déguisé) — maintiens T : te transformer · G : saboter' : '👷 OUVRIER';
-  toast(role === 'monstre'
-    ? 'Tu es le MONSTRE 👹<br><small>Fais semblant de chercher et mens. Transforme-toi (T) quand ils sont seuls pour les attraper, puis redeviens humain sans te faire voir !</small>'
-    : 'Tu es un OUVRIER 👷<br><small>Trouvez les 4 chiffres du code et sortez TOUS de l\'usine ! Méfie-toi de tout le monde…</small>', 6000);
+  $('role-badge').className = role;
+  setBadge();
+  toast(t(role === 'monstre' ? 'introMonster' : 'introWorker'), 6000);
   scene.fog.color.set(0x030303); scene.background.set(0x030303);
   ambient.intensity = 0.55; flashlight.visible = true;
   music.setMode('game');
@@ -889,13 +1213,17 @@ function exitGame() {
   for (const o of clueObjs.values()) scene.remove(o.g);
   clueObjs.clear();
   for (const b of bodyObjs) scene.remove(b);
-  bodyObjs = [];
+  bodyObjs = []; bodySig = '';
+  for (const o of batObjs.values()) scene.remove(o);
+  batObjs.clear(); doorOpening = false;
+  endSacScene(); $('sac').classList.add('hidden'); document.body.classList.remove('sac');
+  jump.g.visible = false; $('map-box').classList.add('hidden'); mapOpen = false;
   doorMesh.position.y = 2.25; doorLamp.material.color.set(0xff0000); exitLight.intensity = 0;
   music.setMode('menu');
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
-socket.on('start', (d) => { myId = d.you; enterGame(d.role); });
+socket.on('start', (d) => { myId = d.you; enterGame(d.role, d.grace); });
 
 socket.on('state', (s) => {
   if (!inGame) return;
@@ -909,7 +1237,7 @@ socket.on('state', (s) => {
       firstState = false;
     }
   }
-  syncPlayers(s); syncClues(s); syncBodies(s);
+  syncPlayers(s); syncClues(s); syncBodies(s); syncBatteries(s);
   const m = Math.floor(s.t / 60), sec = String(s.t % 60).padStart(2, '0');
   $('timer').textContent = `${m}:${sec}`;
   $('timer').classList.toggle('urgent', s.t <= 30);
@@ -945,59 +1273,82 @@ function updateTouchButtons() {
   $('t-sab').classList.toggle('hidden', !m || myForm);
   $('t-catch').classList.toggle('hidden', !m || !myForm);
   $('t-run').classList.toggle('hidden', myForm);
-  $('t-form').textContent = myForm ? '🙂 Humain' : '👹 Monstre';
+  $('t-flash').classList.toggle('hidden', myForm);
+  $('t-form').textContent = t(myForm ? 'tHuman' : 'tMonster');
+}
+function setBadge() {
+  $('role-badge').textContent = role === 'monstre' ? t(myForm ? 'monsterShown' : 'monsterHidden') : t('worker');
 }
 function setMyLook(on) {
   setTimeout(updateTouchButtons, 0);
   scene.fog.color.set(on ? 0x1a0000 : 0x030303); scene.background.set(on ? 0x1a0000 : 0x030303);
   ambient.intensity = on ? 3.2 : 0.55; flashlight.visible = !on;
-  $('role-badge').textContent = on ? '👹 MONSTRE (transformé) — F : attraper · maintiens T : redevenir humain' : '👹 MONSTRE (déguisé) — maintiens T : te transformer · G : saboter';
+  setBadge();
 }
 socket.on('monsterForm', (d) => {
   const near = Math.hypot(d.x - me.x, d.z - me.z) < 30;
   if (role === 'monstre') {
     myForm = d.on; setMyLook(d.on);
-    if (d.on) { sfx.reveal(); toast('Tu t\'es transformé ! 👹<br><small>Personne ne voit ton pseudo. Attrape-les, puis redeviens humain sans te faire voir…</small>', 4000); }
-    else { sfx.back(); toast('Tu es redevenu humain 🙂<br><small>Ton pseudo est de nouveau visible.</small>', 2500); }
+    if (d.quiet) return;
+    if (!d.on) { formReadyAt = performance.now() + d.ms; stunnedUntil = 0; }
+    if (d.on) { sfx.reveal(); toast(t('youTransformed'), 4000); }
+    else { sfx.back(); toast(t('youHuman'), 2500); }
     return;
   }
-  if (d.on) { if (near) { sfx.reveal(); flashRed(1200); } toast('⚠️ Le MONSTRE est apparu !<br><small>Qui est-ce ? Regarde qui manque…</small>', 3500); }
-  else toast('Le monstre a disparu… Il se cache à nouveau parmi vous.', 3000);
+  if (d.quiet) return;
+  if (d.on) { if (near) { sfx.reveal(); flashRed(1200); } toast(t('monsterAppeared'), 3500); }
+  else toast(t('monsterGone'), 4000);
 });
 socket.on('caught', (d) => {
   if (d.id === myId) {
-    me.alive = false; sfx.scream(0.4); flashRed(2000);
-    toast('Tu as été attrapé… 💀<br><small>Tu es un fantôme : tu peux regarder les autres et parler aux autres fantômes.</small>', 6000);
+    me.alive = false; sfx.scream(0.5); startJump(); closeKeypad(); closeClue();
+    setTimeout(() => { flashRed(900); toast(t(d.final ? 'youCaughtFinal' : 'youCaught'), 6000); }, 1100);
     if (document.pointerLockElement) document.exitPointerLock();
   } else {
     const d2 = Math.hypot(d.x - me.x, d.z - me.z);
     if (d2 < 25) sfx.scream(0.25 * (1 - d2 / 25) + 0.03);
-    if (role === 'monstre') { lastCatch = performance.now(); toast(`Tu as attrapé ${d.name} !`, 2500); }
-    else if (me.alive) toast(`💀 ${d.name} a été attrapé…`, 2500);
+    if (role === 'monstre') { lastCatch = performance.now(); toast(t('youCaughtX', { name: escapeHtml(d.name) }), 2500); }
+    else toast(t(d.final ? 'xCaughtFinal' : 'xCaught', { name: escapeHtml(d.name) }), 2500);
   }
 });
-socket.on('escaped', (d) => { if (d.id === myId) { me.escaped = true; sfx.win(); toast('Tu t\'es échappé ! 🎉<br><small>Il faut que TOUS les survivants sortent pour gagner…</small>', 5000); } });
+socket.on('escaped', (d) => { if (d.id === myId) { me.escaped = true; sfx.win(); toast(t('youEscaped'), 5000); } });
 socket.on('door', (d) => {
   sfx.door();
-  toast(`🔓 ${d.by} a ouvert la porte !<br><small>Tous les survivants doivent sortir !</small>`, 4000);
+  toast(t('doorOpen2'), 4000);
   doorOpening = true; doorLamp.material.color.set(0x00ff40); exitLight.intensity = 30;
   closeKeypad();
 });
+socket.on('doorSoon', (d) => {
+  sfx.siren(); closeKeypad(); doorLamp.material.color.set(0xffaa00);
+  toast(t('doorSoon', { name: escapeHtml(d.by) }), 5000);
+  if (role === 'monstre') formReadyAt = 0;
+});
 socket.on('wrongCode', (d) => {
   if (Math.hypot(me.x - M.KEYPAD_POS.x, me.z - M.KEYPAD_POS.z) < 30) sfx.wrong();
-  toast(`❌ ${d.by} a tapé un mauvais code…`, 2500);
+  toast(t('wrongCodeBy', { name: escapeHtml(d.by) }), 2500);
 });
 socket.on('end', (d) => {
-  ended = true;
+  ended = true; endSacScene(); $('sac').classList.add('hidden'); document.body.classList.remove('sac');
   closeKeypad(); closeClue();
   if (document.pointerLockElement) document.exitPointerLock();
+  $('map-box').classList.add('hidden'); mapOpen = false;
   const iWon = (d.winner === 'monstre') === (role === 'monstre');
   iWon ? sfx.win() : sfx.lose();
-  $('end-title').textContent = d.winner === 'ouvriers' ? '🚪 LES OUVRIERS ONT GAGNÉ !' : '👹 LE MONSTRE A GAGNÉ !';
-  $('end-text').innerHTML = `Le monstre était <b>${escapeHtml(d.monsterName)}</b>. Le code était <b>${d.code}</b>.<br>`
-    + (d.escaped.length ? `Évadés : ${d.escaped.map(escapeHtml).join(', ')}` : 'Personne ne s\'est échappé…')
-    + `<br><br>${iWon ? 'Bravo, tu as gagné ! 🏆' : 'Perdu… La prochaine fois !'}`;
+  $('end-title').textContent = t(d.sacrificed ? 'endSac' : d.winner === 'ouvriers' ? 'winWorkers' : 'winMonster');
+  $('end-text').innerHTML = t('endMonster', { name: escapeHtml(d.monsterName), code: d.code }) + '<br>'
+    + (d.sacrificed ? '' : d.escaped.length ? t('endEscaped', { list: d.escaped.map(escapeHtml).join(', ') }) : t('endNobody'))
+    + '<br><br>' + t(iWon ? 'endWin' : 'endLose');
+  $('end-awards').innerHTML = (d.awards || []).map((a) => t(a.award, { name: escapeHtml(a.name), n: a.n })).join('<br>');
+  const mine = (d.players || []).find((p) => p.id === myId);
+  if (mine) {
+    const before = levelOf(progress.xp);
+    progress.xp += mine.xp; store.set('usine-progress', JSON.stringify(progress));
+    const after = levelOf(progress.xp);
+    $('end-xp').innerHTML = t('xpWon', { n: mine.xp }) + ' · ' + (after > before ? t('levelUp', { n: after }) + (M.HATS.some(([, l]) => l > before && l <= after) ? '<br>' + t('newHat') : '') : t('level', { n: after }));
+    renderLocker();
+  }
   const admin = lobby && lobby.adminId === myId;
+  $('btn-again').classList.toggle('hidden', !admin);
   $('btn-back').classList.toggle('hidden', !admin);
   $('end-wait').classList.toggle('hidden', admin);
   $('end').classList.remove('hidden');
@@ -1015,13 +1366,13 @@ function flashRed(ms) { const f = $('red-flash'); f.style.opacity = 1; setTimeou
 function renderClues() {
   const ul = $('clues-list');
   ul.innerHTML = '';
-  if (!myClues.length) { ul.innerHTML = '<li class="dim">Aucun pour l\'instant</li>'; return; }
+  if (!myClues.length) { ul.innerHTML = `<li class="dim">${t('noClues')}</li>`; return; }
   for (const c of myClues.slice().sort((a, b) => a.digitIndex - b.digitIndex)) {
     const li = document.createElement('li'); li.textContent = c.text; ul.appendChild(li);
   }
 }
 function showClue(r) {
-  sfx.clue();
+  sfx.clue(); foundDigits.add(r.digitIndex);
   $('clue-text').textContent = r.text;
   $('clue-popup').classList.remove('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1052,7 +1403,7 @@ function kpSubmit() {
   socket.emit('code', kpEntry, (r) => {
     if (r && r.ok) return;
     $('kp-screen').classList.add('bad');
-    $('kp-screen').textContent = r && r.locked ? 'BLOQUÉ' : 'FAUX';
+    $('kp-screen').textContent = t(r && r.locked ? 'kpLocked' : 'kpWrong');
     kpEntry = '';
   });
 }
@@ -1072,8 +1423,9 @@ canvas.addEventListener('click', () => {
 });
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
-  me.yaw -= e.movementX * 0.0022;
-  me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - e.movementY * 0.0022));
+  const k = 0.0022 * settings.sens;
+  me.yaw -= e.movementX * k;
+  me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - e.movementY * k * (settings.invert ? -1 : 1)));
 });
 const chatInput = $('chat-input');
 function openChat() {
@@ -1095,7 +1447,13 @@ chatInput.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!inGame || document.activeElement === chatInput) return;
+  if (document.activeElement === chatInput) return;
+  if (e.key === 'Escape') {
+    if (!$('settings').classList.contains('hidden')) { closeSettings(); return; }
+    if (!$('howto').classList.contains('hidden')) { $('howto').classList.add('hidden'); return; }
+    if (inGame && !overlayOpen() && !chatOpen() && !ended) { openSettings(); return; }
+  }
+  if (!inGame || !$('settings').classList.contains('hidden')) return;
   if (!$('keypad').classList.contains('hidden')) {
     if (/^(Digit|Numpad)\d$/.test(e.code)) kpPress(e.code.slice(-1));
     else if (e.key === 'Backspace') kpPress('⌫');
@@ -1110,9 +1468,14 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { if (!ended) openChat(); return; }
   if (e.repeat) return;
   keys[e.code] = true;
-  if (!me.alive || me.escaped) { if (e.code === 'Space') spectIdx++; return; }
+  if (e.code === 'KeyM') { toggleMap(); return; }
+  if (!me.alive || me.escaped) { if (e.code === 'Space') spectIdx++; if (e.code === 'KeyE') hauntKey(); return; }
+  if (e.code === 'KeyV') { proposeSac(); return; }
+  if (gs && gs.sac && gs.sac.phase === 'vote' && (e.code === 'KeyO' || e.code === 'KeyY')) { sacVote(true); return; }
+  if (gs && gs.sac && gs.sac.phase === 'vote' && e.code === 'KeyN') { sacVote(false); return; }
+  if (sacFrozen()) return;
   if (e.code === 'KeyE') interact();
-  if (e.code === 'KeyF') tryCatchKey();
+  if (e.code === 'KeyF') { if (role === 'monstre' && myForm) tryCatchKey(); else useFlashKey(); }
   if (e.code === 'KeyG') trySabotage();
   if (e.code === 'Space') e.preventDefault();
 });
@@ -1120,16 +1483,16 @@ document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 function interact() {
-  const t = target;
-  if (!t) return;
-  if (t.kind === 'clue') {
-    if (t.needsRepair) return; // il faut maintenir E
-    socket.emit('readClue', t.id, (r) => {
+  const tg = target;
+  if (!tg) return;
+  if (tg.kind === 'clue') {
+    if (tg.hold) return; // il faut maintenir E
+    socket.emit('readClue', tg.id, (r) => {
       if (!r) return;
-      if (r.needsRepair) toast('La machine est cassée : maintiens E pour la réparer', 2500);
+      if (r.needsRepair) toast(t('machineBroken'), 2500);
       else if (r.text) showClue(r);
     });
-  } else if (t.kind === 'keypad') openKeypad();
+  } else if (tg.kind === 'keypad') openKeypad();
 }
 function nearestVictim() {
   if (role !== 'monstre' || !gs || !myForm) return null;
@@ -1167,8 +1530,9 @@ function update(dt, raw = dt) {
   // lampes qui grésillent
   for (const l of roomLights) {
     if (l.off > 0) l.off -= dt; else if (Math.random() < 0.004) l.off = 0.05 + Math.random() * 0.3;
-    const on = l.off <= 0 || Math.random() < 0.3;
-    if (l.L) l.L.intensity = on ? l.base : l.base * 0.08;
+    const dark = inGame && ((gs && !gs.power) || (now < blackoutUntil && Math.random() < 0.8));
+    const on = !dark && (l.off <= 0 || Math.random() < 0.3);
+    if (l.L) l.L.intensity = on ? l.base : dark ? 0 : l.base * 0.08;
     l.bulb.visible = on; l.halo.visible = on;
   }
   // poussière autour de la caméra
@@ -1185,11 +1549,12 @@ function update(dt, raw = dt) {
     }
     a.needsUpdate = true;
   }
+  burst.intensity = Math.max(0, burst.intensity - dt * 260);
   if (!inGame || !gs) return;
   if (doorOpening && doorMesh.position.y < 6.6) doorMesh.position.y += dt * 1.5;
 
   const playing = me.alive && !me.escaped;
-  const canMove = playing && !overlayOpen() && !chatOpen() && !ended;
+  const canMove = playing && !sacFrozen() && now > stunnedUntil && !overlayOpen() && !chatOpen() && !ended;
   let moving = false;
   if (canMove) {
     let fx = 0, fz = 0;
@@ -1214,13 +1579,13 @@ function update(dt, raw = dt) {
   }
   $('stamina-bar').style.width = me.stamina + '%';
   $('stamina').style.display = playing && !myForm ? 'block' : 'none';
-  if (playing && now - lastSend > 66) {
+  if (playing && !sacFrozen() && now - lastSend > 66) {
     lastSend = now;
     socket.emit('pos', { x: me.x, z: me.z, ry: me.yaw + Math.PI });
   }
 
   // Caméra
-  if (playing) {
+  if (updateSacScene(raw)) { $('prompt').style.display = 'none'; } else if (updateJump(raw)) { $('prompt').style.display = 'none'; } else if (playing) {
     const h = (myForm ? 2.6 : 1.62) + (moving ? Math.sin(bob) * 0.05 : 0);
     camera.position.set(me.x, h, me.z);
     camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
@@ -1235,7 +1600,7 @@ function update(dt, raw = dt) {
         camera.position.lerp(want, Math.min(1, dt * 4));
         camera.lookAt(o.group.position.x, 1.5, o.group.position.z);
         $('prompt').style.display = 'block';
-        $('prompt').textContent = `👻 Tu regardes ${p.name} (${IS_TOUCH ? 'touche l\'écran' : 'clic'} pour changer)`;
+        $('prompt').textContent = t('watching', { name: p.name || '???', how: t(IS_TOUCH ? 'tapScreen' : 'click') });
       }
     }
   }
@@ -1246,6 +1611,7 @@ function update(dt, raw = dt) {
     const ox = gp.x, oz = gp.z;
     gp.x += (o.tx - gp.x) * Math.min(1, dt * 10);
     gp.z += (o.tz - gp.z) * Math.min(1, dt * 10);
+    if (o.isMonster && gs.stun) { o.group.rotation.y += Math.sin(now / 40) * 0.2; continue; }
     let dr = o.tr - o.group.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     o.group.rotation.y += dr * Math.min(1, dt * 10);
     const sp = Math.hypot(gp.x - ox, gp.z - oz) / Math.max(dt, 1e-3);
@@ -1273,19 +1639,24 @@ function update(dt, raw = dt) {
       const d = Math.hypot(o.g.position.x - me.x, o.g.position.z - me.z);
       if (d < 2.6) {
         const needsRepair = o.type === 'machine' && !o.repaired;
-        target = { kind: 'clue', id, needsRepair };
-        prompt = needsRepair ? 'Maintiens <b>E</b> : réparer la machine' : '<b>E</b> : examiner l\'indice';
-        if (role === 'monstre') prompt += ` · <b>G</b> : ${o.type === 'machine' && o.repaired ? 'casser la machine' : 'cacher l\'indice'}`;
+        target = { kind: 'clue', id, hold: needsRepair ? 4 : 0, done: () => socket.emit('repair', id, (r) => { if (r && r.text) showClue(r); }) };
+        prompt = t(needsRepair ? 'pRepair' : 'pExamine');
+        if (role === 'monstre') prompt += ` · <b>G</b> : ${t(o.type === 'machine' && o.repaired ? 'pBreak' : 'pHide')}`;
       }
     }
-    if (!target && Math.hypot(M.KEYPAD_POS.x - me.x, M.KEYPAD_POS.z - me.z) < 3 && !gs.doorOpen && role !== 'monstre') {
-      target = { kind: 'keypad' }; prompt = '<b>E</b> : taper le code de la porte';
+    if (!gs.power && Math.hypot(fuse.x - me.x, fuse.z - me.z) < 3 && !myForm) { target = { kind: 'fuse', hold: 3, done: () => socket.emit('fuse') }; prompt = t('pFuse'); }
+    if (!myForm) for (const b of gs.bodies) if (b.left > 0 && Math.hypot(b.x - me.x, b.z - me.z) < 2.6) {
+      target = { kind: 'body', id: b.id, hold: 4, done: () => socket.emit('revive', b.id) }; prompt = t('pRevive', { name: escapeHtml(b.name), s: b.left });
+    }
+    if (!target && Math.hypot(M.KEYPAD_POS.x - me.x, M.KEYPAD_POS.z - me.z) < 3 && !gs.doorOpen && gs.doorIn === null && role !== 'monstre') {
+      target = { kind: 'keypad' }; prompt = t('pKeypad');
     }
     if (role === 'monstre') {
       const v = nearestVictim();
       const cd = catchCooldown();
-      if (v) prompt = (prompt ? prompt + '<br>' : '') + (cd > 0 ? `Attraper ${escapeHtml(v.name)} : attends ${Math.ceil(cd / 1000)} s` : `<b>F</b> : ATTRAPER ${escapeHtml(v.name)}`);
-      $('cooldown').textContent = myForm ? (cd > 0 ? `Prochaine attaque dans ${Math.ceil(cd / 1000)} s` : '🩸 Attaque prête') : '';
+      if (v) prompt = (prompt ? prompt + '<br>' : '') + (cd > 0 ? t('pCatchWait', { name: escapeHtml(v.name), s: Math.ceil(cd / 1000) }) : t('pCatch', { name: escapeHtml(v.name) }));
+      const wait = Math.ceil((formReadyAt - now) / 1000);
+      $('cooldown').textContent = myForm ? t('formOn') + ' · ' + (cd > 0 ? t('cdWait', { s: Math.ceil(cd / 1000) }) : t('cdReady')) : wait > 0 ? t('formWait', { s: wait }) : t('formReady');
       // maintenir T pour se transformer / redevenir humain
       if (keys.KeyT && canMove) {
         transformT += Math.min(raw, 0.25);
@@ -1293,18 +1664,19 @@ function update(dt, raw = dt) {
         $('progress-bar').style.background = '#e01e3c';
         if (transformT > 1.2) { transformT = 0; keys.KeyT = false; socket.emit('transform', (r) => { if (r && r.error) toast(r.error, 2000); }); }
       } else transformT = 0;
-    } else $('cooldown').textContent = '';
+    }
   }
-  // Réparation : maintenir E
-  if (target && target.needsRepair && keys.KeyE && canMove) {
+  // Maintenir E : réparer, sauver un ami, remettre le courant
+  if (target && target.hold && keys.KeyE && canMove) {
+    if (Math.floor(repairT * 4) !== Math.floor((repairT + raw) * 4)) sfx.stitch();
     repairT += Math.min(raw, 0.25);
     $('progress').style.display = 'block'; $('progress-bar').style.background = '#52b788';
-    $('progress-bar').style.width = Math.min(100, repairT / 4 * 100) + '%';
-    if (repairT >= 4) {
-      repairT = 0;
-      socket.emit('repair', target.id, (r) => { if (r && r.text) showClue(r); });
-    }
+    $('progress-bar').style.width = Math.min(100, repairT / target.hold * 100) + '%';
+    if (repairT >= target.hold) { repairT = 0; keys.KeyE = false; target.done(); }
   } else { repairT = 0; if (!transformT) $('progress').style.display = 'none'; }
+  updateObjective(playing, now); updateSacUI();
+  setText('sac-hud', t(gs.sacUsed ? 'sacHudUsed' : 'sacHud')); $('sac-hud').style.opacity = gs.sacUsed ? 0.5 : 1; $('t-sac').classList.toggle('empty', gs.sacUsed);
+  if (mapOpen) drawMap();
   if (playing) {
     $('prompt').innerHTML = prompt;
     $('prompt').style.display = prompt && !overlayOpen() ? 'block' : 'none';
@@ -1329,21 +1701,86 @@ function update(dt, raw = dt) {
     else if (playing) { const o = pobjs.get('monstre'); if (o) chase = Math.max(0.15, 1 - Math.hypot(o.group.position.x - me.x, o.group.position.z - me.z) / 30); }
     else chase = 0.15;
   }
+  if (gs.doorIn !== null && !ended) chase = Math.max(chase, 0.5);
   music.setChase(chase);
   const r = M.roomAt(me.x, me.z);
-  $('room-name').textContent = playing ? (r ? '📍 ' + r.name : '📍 Couloir') : '';
+  $('room-name').textContent = playing ? '📍 ' + (r ? t('room_' + r.id) : t('corridor')) : '';
+}
+
+function setText(id, v) { const e = $(id); if (e.textContent !== v) e.textContent = v; }
+function updateObjective(playing, now) {
+  const body = gs.bodies.find((b) => b.id === myId);
+  let key = 'obFind', digits = '';
+  if (!me.alive) key = body && body.left > 0 ? 'obDoll' : 'obGhost';
+  else if (gs.doorIn !== null) key = 'obWait';
+  else if (role === 'monstre') key = 'obMonster';
+  else if (gs.doorOpen) key = 'obRun';
+  else { key = foundDigits.size === 4 ? 'obDoor' : !gs.power ? 'obFuse' : gs.clues.length < 4 ? 'obFind2' : 'obFind'; digits = [0, 1, 2, 3].map((k) => (foundDigits.has(k) ? '✔' : '·')).join(' '); }
+  setText('ob-text', t(key, { s: gs.doorIn !== null && me.alive ? gs.doorIn : body ? body.left : 0 })); setText('ob-digits', digits);
+  const ch = myCharges();
+  setText('charges', '📸 ' + (ch ? '🔋'.repeat(ch) : '—')); setText('t-flash-n', String(ch)); $('t-flash').classList.toggle('empty', !ch);
+  $('charges').style.display = playing && !myForm ? '' : 'none';
+  if (!me.alive && !ended && jumpT <= 0) {
+    const w = Math.ceil((hauntAt - now) / 1000);
+    setText('cooldown', w > 0 ? t('pHauntWait', { s: w }) : t('pHaunt').replace(/<[^>]+>/g, ''));
+  } else if (role !== 'monstre') setText('cooldown', '');
 }
 
 function loop() {
   if (window.__freeze) { renderer.render(scene, camera); requestAnimationFrame(loop); return; }
   const raw = clock.getDelta();
   update(Math.min(0.05, raw), raw);
+  updateMenuScene(raw);
+  $('paused').classList.toggle('hidden', !(inGame && !IS_TOUCH && me.alive && !me.escaped && !ended && !sacFrozen() && !document.pointerLockElement && !overlayOpen() && !chatOpen()));
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
-// Vue d'ambiance derrière les menus
-camera.position.set(19 * M.CELL, 1.7, 18 * M.CELL);
-camera.rotation.set(0, -Math.PI / 2 + 0.3, 0, 'YXZ');
+const menuW = makeWorker('#e63946'); setHat(menuW, progress.hat);
+// ------------------------------------------------------------ Décor du menu : un ouvrier... qui n'en est pas un
+const menuFig = new THREE.Group();
+const menuWorker = menuW, menuMonster = makeMonster();
+menuFig.add(menuWorker.g, menuMonster.g); menuMonster.g.visible = false;
+menuFig.position.set(66.3, 0, 56.4); menuFig.rotation.y = -1.75;
+scene.add(menuFig);
+const menuLight = new THREE.PointLight(0xffb070, 14, 9, 1); menuLight.position.set(64.6, 3.0, 56.2); scene.add(menuLight);
+let glitchAt = 4, glitchEnd = 0;
+function updateMenuScene(dt) {
+  menuFig.visible = !inGame;
+  menuLight.visible = !inGame;
+  if (inGame) return;
+  const tm = clock.elapsedTime;
+  camera.position.set(61.6 + Math.sin(tm * 0.08) * 0.5, 1.6 + Math.sin(tm * 0.5) * 0.03, 55.2 + Math.cos(tm * 0.11) * 0.3);
+  camera.lookAt(66.5, 1.35, 54.6);
+  // de temps en temps, l'ouvrier « bugue » et on voit le monstre une fraction de seconde
+  if (tm > glitchAt) { glitchEnd = tm + 0.18 + Math.random() * 0.35; glitchAt = tm + 5 + Math.random() * 6; if (ac && music.mode === 'menu') noise(0.25, 0.08, 300, 'bandpass'); }
+  const g = tm < glitchEnd;
+  menuWorker.g.visible = !g; menuMonster.g.visible = g;
+  menuLight.intensity = g ? 30 : 14 * (Math.random() < 0.03 ? 0.2 : 1);
+  menuLight.color.set(g ? 0xff2020 : 0xffb070);
+  const sw = Math.sin(tm * 1.3) * 0.05;
+  menuWorker.arms[0].rotation.x = sw; menuWorker.arms[1].rotation.x = -sw;
+}
+
+// ------------------------------------------------------------ Appliquer les paramètres
+function applySettings(k = 'all') {
+  const all = k === 'all';
+  if (all || k === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
+  if (all || k === 'quality') {
+    const q = settings.quality, dpr = window.devicePixelRatio || 1;
+    renderer.setPixelRatio(q === 'low' ? Math.min(dpr, 1) * 0.7 : q === 'med' ? Math.min(dpr, 1) : Math.min(dpr, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    const sh = q === 'high';
+    if (renderer.shadowMap.enabled !== sh) {
+      renderer.shadowMap.enabled = sh; flashlight.castShadow = sh;
+      scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
+    }
+    if (dust.points) dust.points.visible = q !== 'low';
+  }
+  if (all || k === 'grain') $('fx-grain').style.display = settings.grain ? '' : 'none';
+  if (all || ['master', 'music', 'sfx'].includes(k)) applyAudioSettings();
+  if (all || k === 'lang') applyLang();
+}
+applySettings('all');
 loop();
 
 // ------------------------------------------------------------ Commandes tactiles (téléphone / tablette)
@@ -1387,8 +1824,9 @@ let lookTouch = null;
   canvas.addEventListener('touchmove', (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) if (lookTouch && t.identifier === lookTouch.id) {
-      me.yaw -= (t.clientX - lookTouch.x) * 0.006;
-      me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - (t.clientY - lookTouch.y) * 0.006));
+      const k = 0.006 * settings.sens;
+      me.yaw -= (t.clientX - lookTouch.x) * k;
+      me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - (t.clientY - lookTouch.y) * k * (settings.invert ? -1 : 1)));
       lookTouch.x = t.clientX; lookTouch.y = t.clientY;
     }
   }, { passive: false });
@@ -1402,7 +1840,8 @@ let lookTouch = null;
       e.preventDefault(); e.stopPropagation(); initAudio();
       if (code) keys[code] = true;
       b.classList.add('down');
-      if (onPress && inGame && (id === 't-chat' || (me.alive && !me.escaped))) onPress();
+      if (id === 't-act' && inGame && !me.alive) { hauntKey(); return; }
+      if (onPress && inGame && (id === 't-chat' || id === 't-map' || (me.alive && !me.escaped))) onPress();
     }, { passive: false });
     const up = (e) => { e.preventDefault(); if (code) keys[code] = false; b.classList.remove('down'); };
     b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
@@ -1412,11 +1851,13 @@ let lookTouch = null;
   hold('t-form', 'KeyT');
   hold('t-catch', null, () => tryCatchKey());
   hold('t-sab', null, () => trySabotage());
+  hold('t-flash', null, () => useFlashKey());
+  hold('t-sac', null, () => proposeSac());
+  hold('t-map', null, () => toggleMap());
   hold('t-chat', null, () => { if (!ended) openChat(); });
 })();
 
 // pour les tests
-window.__usine = { me, get gs() { return gs; }, scene, camera, renderer, pobjs, clueObjs, makeMonster };
-showScreen('screen-name');
-if (myName) $('name-input').select();
+window.__usine = { me, get gs() { return gs; }, scene, camera, renderer, pobjs, clueObjs, startSacScene, updateSacScene, makeMonster, setHat, setRedEyes };
+showScreen('screen-home');
 window.__usineLoaded = true;

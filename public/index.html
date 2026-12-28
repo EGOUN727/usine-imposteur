@@ -5,55 +5,99 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>L'Usine Imposteur</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <canvas id="scene"></canvas>
   <div id="fx-vignette"></div>
   <div id="fx-grain"></div>
-  <button id="sound-btn" title="Son">🔊</button>
+  <button id="gear-btn" title="Paramètres">⚙️</button>
 
-  <!-- Écran 1 : pseudo -->
-  <div id="screen-name" class="screen">
-    <div class="panel">
-      <h1>L'USINE<br /><span>IMPOSTEUR</span></h1>
-      <p class="tag">Un monstre se cache parmi vous. Trouvez le code. Sortez vivants.</p>
-      <input id="name-input" maxlength="14" placeholder="Ton pseudo" autocomplete="off" />
-      <button id="name-ok" class="big">Continuer</button>
-    </div>
-  </div>
-
-  <!-- Écran 2 : créer / rejoindre -->
-  <div id="screen-menu" class="screen hidden">
-    <div class="panel">
-      <h2>Salut <span id="menu-name"></span> !</h2>
-      <button id="btn-create" class="big">Créer un salon privé</button>
-      <div class="or">ou</div>
-      <input id="code-input" maxlength="4" placeholder="CODE" autocomplete="off" />
-      <button id="btn-join" class="big alt">Rejoindre avec un code</button>
-      <p id="menu-error" class="error"></p>
-      <button id="btn-rename" class="link">Changer de pseudo</button>
-    </div>
-  </div>
-
-  <!-- Écran 3 : salon -->
-  <div id="screen-lobby" class="screen hidden">
-    <div class="panel wide">
-      <h2>Salon privé</h2>
-      <p>Code à donner à tes amis :</p>
-      <div id="lobby-code" class="code"></div>
-      <ul id="lobby-players"></ul>
-      <div id="lobby-admin">
-        <button id="btn-addbot" class="alt">+ Ajouter un bot</button>
-        <button id="btn-start" class="big">Lancer la partie</button>
+  <!-- Accueil : plein écran -->
+  <div id="screen-home" class="screen full">
+    <div class="home-side">
+      <h1 class="logo">L'USINE<br /><span>IMPOSTEUR</span></h1>
+      <p class="tag" data-i18n="tagline"></p>
+      <label class="field-label" for="name-input" data-i18n="yourName"></label>
+      <input id="name-input" maxlength="14" data-i18n-ph="namePh" autocomplete="off" />
+      <button id="btn-create" class="menu-btn primary" data-i18n="createRoom"></button>
+      <div class="join-row">
+        <input id="code-input" maxlength="4" data-i18n-ph="codePh" autocomplete="off" />
+        <button id="btn-join" class="menu-btn" data-i18n="join"></button>
       </div>
-      <p id="lobby-wait" class="hint">En attente que l'admin lance la partie…</p>
-      <p id="lobby-error" class="error"></p>
-      <button id="btn-leave" class="link">Quitter le salon</button>
-      <div class="rules">
-        <b>Règles :</b> 5 minutes pour trouver les 4 chiffres du code (indices cachés dans l'usine), ouvrir la porte tout au fond et faire sortir <b>tous</b> les ouvriers encore vivants.
-        L'un d'entre vous est un <b>monstre déguisé</b> : il peut mentir et cacher des indices. Quand il se transforme, on ne voit plus son pseudo… et il peut attraper les ouvriers. Ensuite, il peut redevenir humain.
-        On ne peut pas le tuer : il faut deviner qui c'est et ne pas rester seul avec lui !
+      <button id="btn-howto" class="menu-btn" data-i18n="howto"></button>
+      <button id="btn-settings" class="menu-btn" data-i18n="settings"></button>
+      <p id="menu-error" class="error"></p>
+      <p class="hint small" data-i18n="onlyPrivate"></p>
+    </div>
+  </div>
+
+  <!-- Niveau et chapeaux (visible sur l'accueil) -->
+  <div id="locker">
+    <div class="lk-top"><b id="lk-level"></b><div class="lk-bar"><div id="lk-fill"></div></div></div>
+    <div class="field-label" data-i18n="locker"></div>
+    <div id="lk-hats"></div>
+  </div>
+
+  <!-- Salon : plein écran -->
+  <div id="screen-lobby" class="screen full hidden">
+    <div class="lobby-grid">
+      <div class="lobby-main">
+        <h2 data-i18n="privateRoom"></h2>
+        <p class="field-label" data-i18n="codeForFriends"></p>
+        <div id="lobby-code" class="code"></div>
+        <p class="field-label" data-i18n="players"></p>
+        <ul id="lobby-players"></ul>
+        <div id="lobby-admin">
+          <button id="btn-addbot" class="menu-btn" data-i18n="addBot"></button>
+          <button id="btn-start" class="menu-btn primary"></button>
+        </div>
+        <p id="lobby-wait" class="hint" data-i18n="waitAdmin"></p>
+        <p id="lobby-error" class="error"></p>
+        <button id="btn-leave" class="link" data-i18n="leave"></button>
+      </div>
+      <div class="lobby-side">
+        <h3 data-i18n="rulesTitle"></h3>
+        <div class="rules" data-i18n-html="rules"></div>
+        <h3 data-i18n="controlsTitle"></h3>
+        <div class="rules" id="lobby-controls"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comment jouer -->
+  <div id="howto" class="overlay hidden">
+    <div class="panel wide left">
+      <h2 data-i18n="rulesTitle"></h2>
+      <div class="rules" data-i18n-html="rules"></div>
+      <h2 data-i18n="controlsTitle"></h2>
+      <div class="rules" id="howto-controls"></div>
+      <button id="howto-close" class="menu-btn primary" data-i18n="close"></button>
+    </div>
+  </div>
+
+  <!-- Paramètres -->
+  <div id="settings" class="overlay hidden">
+    <div class="panel wide left settings">
+      <h2 data-i18n="settings"></h2>
+      <h3 data-i18n="stControls"></h3>
+      <div class="set-row"><label data-i18n="stSens"></label><input type="range" id="st-sens" min="0.2" max="3" step="0.1" /><span id="st-sens-v"></span></div>
+      <div class="set-row"><label data-i18n="stInvert"></label><input type="checkbox" id="st-invert" /></div>
+      <div class="set-row"><label data-i18n="stFov"></label><input type="range" id="st-fov" min="60" max="100" step="1" /><span id="st-fov-v"></span></div>
+      <h3 data-i18n="stSound"></h3>
+      <div class="set-row"><label data-i18n="stMaster"></label><input type="range" id="st-master" min="0" max="100" step="1" /><span id="st-master-v"></span></div>
+      <div class="set-row"><label data-i18n="stMusic"></label><input type="range" id="st-music" min="0" max="100" step="1" /><span id="st-music-v"></span></div>
+      <div class="set-row"><label data-i18n="stSfx"></label><input type="range" id="st-sfx" min="0" max="100" step="1" /><span id="st-sfx-v"></span></div>
+      <h3 data-i18n="stGraphics"></h3>
+      <div class="set-row"><label data-i18n="stQuality"></label>
+        <div class="seg" id="st-quality"><button data-v="low" data-i18n="qLow"></button><button data-v="med" data-i18n="qMed"></button><button data-v="high" data-i18n="qHigh"></button></div></div>
+      <div class="set-row"><label data-i18n="stGrain"></label><input type="checkbox" id="st-grain" /></div>
+      <h3 data-i18n="stLang"></h3>
+      <div class="set-row"><label>🌍</label><div class="seg" id="st-lang"><button data-v="fr">🇫🇷 Français</button><button data-v="en">🇬🇧 English</button></div></div>
+      <p class="hint small" data-i18n="stNote"></p>
+      <div class="set-buttons">
+        <button id="st-reset" class="menu-btn" data-i18n="stReset"></button>
+        <button id="st-close" class="menu-btn primary" data-i18n="close"></button>
       </div>
     </div>
   </div>
@@ -62,17 +106,30 @@
   <div id="hud" class="hidden">
     <div id="crosshair">+</div>
     <div id="timer">5:00</div>
+    <div id="objective"><span id="ob-text"></span><span id="ob-digits"></span></div>
     <div id="role-badge"></div>
+    <div id="charges"></div>
+    <div id="sac-hud"></div>
+    <div id="map-box" class="hidden"><b data-i18n="mapTitle"></b><canvas id="map-cv" width="600" height="432"></canvas></div>
     <div id="room-name"></div>
-    <div id="clues-box"><b>Mes indices</b><ul id="clues-list"><li class="dim">Aucun pour l'instant</li></ul></div>
+    <div id="clues-box"><b data-i18n="myClues"></b><ul id="clues-list"></ul></div>
     <div id="prompt"></div>
     <div id="progress"><div id="progress-bar"></div></div>
     <div id="stamina"><div id="stamina-bar"></div></div>
     <div id="cooldown"></div>
     <div id="toast"></div>
     <div id="chat-ticker"></div>
-    <div id="help">ZQSD/WASD : bouger · Maj : courir · E : interagir · Entrée : chat · Clic : verrouiller la souris</div>
+    <div id="help" data-i18n="help"></div>
+    <div id="paused" class="hidden" data-i18n="paused"></div>
     <div id="red-flash"></div>
+    <div id="white-flash"></div>
+  </div>
+
+  <!-- Le sacrifice -->
+  <div id="sac" class="hidden">
+    <div id="sac-title"></div><div id="sac-sub"></div>
+    <canvas id="sac-wheel" width="420" height="420"></canvas>
+    <div id="sac-btns"></div>
   </div>
 
   <!-- Commandes tactiles (visibles seulement sur téléphone / tablette) -->
@@ -80,31 +137,34 @@
     <div id="t-joy"><div id="t-knob"></div></div>
     <div id="t-buttons">
       <button id="t-chat" class="t-small">💬<span id="t-badge" class="hidden">0</span></button>
-      <button id="t-sab" class="t-btn hidden">🛠️ Saboter</button>
-      <button id="t-form" class="t-btn hidden">👹 Monstre</button>
-      <button id="t-catch" class="t-btn t-red hidden">✋ Attraper</button>
-      <button id="t-run" class="t-btn">🏃 Courir</button>
-      <button id="t-act" class="t-btn t-main">E<br><small>Agir</small></button>
+      <button id="t-sac" class="t-small">🩸</button>
+      <button id="t-map" class="t-small">🗺️</button>
+      <button id="t-flash" class="t-btn">📸 <span id="t-flash-n">0</span></button>
+      <button id="t-sab" class="t-btn hidden" data-i18n="tSab"></button>
+      <button id="t-form" class="t-btn hidden"></button>
+      <button id="t-catch" class="t-btn t-red hidden" data-i18n="tCatch"></button>
+      <button id="t-run" class="t-btn" data-i18n="tRun"></button>
+      <button id="t-act" class="t-btn t-main">E<br><small data-i18n="tAct"></small></button>
     </div>
   </div>
-  <div id="rotate-hint">📱↻ Tourne ton téléphone en mode paysage pour jouer</div>
+  <div id="rotate-hint" data-i18n="rotate"></div>
 
   <div id="chat" class="hidden">
-    <button id="chat-close" class="link">✕ Fermer le chat</button>
+    <button id="chat-close" class="link" data-i18n="chatClose"></button>
     <div id="chat-log"></div>
-    <input id="chat-input" maxlength="140" placeholder="Écris un message… (Entrée pour envoyer, Échap pour fermer)" autocomplete="off" />
+    <input id="chat-input" maxlength="140" data-i18n-ph="chatPh" autocomplete="off" />
   </div>
 
   <div id="clue-popup" class="overlay hidden">
-    <div class="paper"><p id="clue-text"></p><button id="clue-close">OK (E)</button></div>
+    <div class="paper"><p id="clue-text"></p><button id="clue-close" data-i18n="clueOk"></button></div>
   </div>
 
   <div id="keypad" class="overlay hidden">
     <div class="keypad">
-      <div class="kp-title">PORTE DE SORTIE</div>
+      <div class="kp-title" data-i18n="kpTitle"></div>
       <div id="kp-screen">____</div>
       <div class="kp-grid" id="kp-grid"></div>
-      <button id="kp-close" class="link">Fermer (Échap)</button>
+      <button id="kp-close" class="link" data-i18n="kpClose"></button>
     </div>
   </div>
 
@@ -112,8 +172,11 @@
     <div class="panel wide">
       <h1 id="end-title"></h1>
       <p id="end-text"></p>
-      <button id="btn-back" class="big">Retour au salon</button>
-      <p id="end-wait" class="hint">En attente de l'admin…</p>
+      <div id="end-awards"></div>
+      <div id="end-xp"></div>
+      <button id="btn-again" class="menu-btn primary" data-i18n="again"></button>
+      <button id="btn-back" class="menu-btn" data-i18n="backLobby"></button>
+      <p id="end-wait" class="hint" data-i18n="waitAdmin2"></p>
     </div>
   </div>
 
@@ -131,6 +194,6 @@
     setTimeout(function () { if (!window.__usineLoaded) showBootError('Le jeu ne s\'est pas chargé (navigateur trop ancien ?).'); }, 8000);
   </script>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="game.js?v=4"></script>
+  <script type="module" src="game.js?v=8"></script>
 </body>
 </html>
