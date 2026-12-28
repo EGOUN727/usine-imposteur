@@ -5,12 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>L'Usine Imposteur</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
-<body>
+<body class="introing">
   <canvas id="scene"></canvas>
   <div id="fx-vignette"></div>
   <div id="fx-grain"></div>
+  <!-- Intro Isaac Studio -->
+  <div id="intro" class="gate">
+    <div class="in-bars"></div>
+    <div class="in-studio">
+      <div class="in-duo">
+        <div class="in-bean"></div>
+        <svg class="in-mon" viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="22" cy="24" r="17" fill="#54397a"/><ellipse cx="99" cy="26" rx="18" ry="11" fill="#b8713a" transform="rotate(14 99 26)"/>
+          <circle cx="60" cy="66" r="48" fill="#6a4a94"/><path d="M60 18a48 48 0 0 1 48 48 48 48 0 0 1-14 34C100 70 88 40 60 18Z" fill="#54397a"/>
+          <g class="in-eyes"><circle cx="42" cy="52" r="11" fill="#ff2b2b"/><circle cx="79" cy="53" r="8" fill="#ff2b2b"/><circle cx="42" cy="52" r="3.5" fill="#2a0508"/><circle cx="79" cy="53" r="2.8" fill="#2a0508"/></g>
+          <g class="in-jaw"><rect x="28" y="72" width="64" height="24" rx="5" fill="#140a1c"/><path d="M29 72l6 10 6-10 6 10 6-10 7 10 7-10 6 10 6-10 6 10 6-10z" fill="#f5f0e0"/><path d="M29 96l6-9 6 9 6-9 6 9 7-9 7 9 6-9 6 9 6-9 6 9z" fill="#f5f0e0"/></g>
+          <path d="M88 82l12 5M90 90l11-3" stroke="#ffd24a" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="in-name">ISAAC</div><div class="in-sub">STUDIO</div>
+    </div>
+    <div class="in-gate"><span>▶</span><b data-i18n="introGo"></b></div>
+    <div class="in-skip" data-i18n="introSkip"></div>
+  </div>
   <button id="gear-btn" title="Paramètres">⚙️</button>
 
   <!-- Accueil : plein écran -->
@@ -194,6 +214,6 @@
     setTimeout(function () { if (!window.__usineLoaded) showBootError('Le jeu ne s\'est pas chargé (navigateur trop ancien ?).'); }, 8000);
   </script>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="game.js?v=8"></script>
+  <script type="module" src="game.js?v=10"></script>
 </body>
 </html>

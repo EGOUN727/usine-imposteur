@@ -242,3 +242,37 @@ body.touch #sac-hud { display: none; }
 body.touch #sac { top: 40px; padding: 6px 12px; } body.touch #sac-title { font-size: 16px; } body.touch #sac-sub { font-size: 13px; }
 body.sac #touch-ui #t-joy, body.sac #t-buttons > :not(#t-chat), body.sac #prompt, body.sac #cooldown, body.sac #stamina, body.sac #paused, body.sac #objective { visibility: hidden; }
 body.touch #t-buttons { grid-template-columns: auto auto auto; } body.touch #t-act { grid-column: 3; }
+
+/* ---------- Intro Isaac Studio ---------- */
+body.introing .screen, body.introing #locker, body.introing #gear-btn { visibility: hidden; }
+#intro { position: fixed; inset: 0; z-index: 70; cursor: pointer; font-family: 'Lilita One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif; user-select: none; -webkit-user-select: none; transition: opacity .6s; touch-action: manipulation; }
+#intro.gate { background: radial-gradient(circle at 50% 45%, #2a1236, #0a0510 70%); }
+#intro.black { background: #000; }
+#intro.out { opacity: 0; pointer-events: none; }
+.in-gate { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #fff; font-size: 24px; }
+.in-gate span { width: 96px; height: 96px; border-radius: 50%; background: #b3122e; display: flex; align-items: center; justify-content: center; font-size: 40px; padding-left: 8px; animation: inPulse 1.2s ease-in-out infinite alternate; }
+.in-gate b { font-weight: 400; }
+#intro.gate .in-gate { display: flex; } #intro.gate .in-skip, #intro.studio .in-skip { display: none; }
+@keyframes inPulse { to { transform: scale(1.08); box-shadow: 0 0 40px #b3122e; } }
+.in-skip { position: absolute; right: 24px; bottom: calc(6vh + 14px); color: rgba(255,255,255,.75); font-size: 15px; text-shadow: 0 1px 4px #000; }
+.in-bars { display: none; } #intro.film .in-bars { display: block; position: absolute; inset: 0; border: solid #000; border-width: 6vh 0; animation: inBars .5s ease-out; }
+@keyframes inBars { from { border-width: 0; } }
+.in-studio { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at 50% 45%, #2e2380, #160f3a 70%); transition: filter .1s; }
+#intro.studio .in-studio { display: flex; }
+.in-duo { display: flex; align-items: flex-end; gap: 26px; height: 116px; }
+.in-bean { width: 64px; height: 92px; border-radius: 32px 32px 28px 28px; background: linear-gradient(160deg, #ffe36b, #ffb21f); position: relative; box-shadow: 0 6px 0 rgba(0,0,0,.25); animation: inHop 1s ease-in-out infinite; }
+.in-bean::before { content: ""; position: absolute; left: 10px; right: 10px; top: 14px; height: 34px; border-radius: 18px; background: #fff; }
+.in-bean::after { content: ""; position: absolute; left: 22px; top: 22px; width: 6px; height: 14px; border-radius: 4px; background: #1d1646; box-shadow: 14px 0 0 #1d1646; }
+.in-mon { width: 112px; height: 112px; filter: drop-shadow(0 6px 0 rgba(0,0,0,.25)); animation: inHop 1s .5s ease-in-out infinite; }
+@keyframes inHop { 0%, 100% { transform: translateY(0) scale(1.05, .95); } 45% { transform: translateY(-20px) scale(.97, 1.04); } }
+.in-name { color: #fff; font-size: clamp(44px, 9vw, 96px); letter-spacing: .04em; line-height: 1; text-shadow: 0 5px 0 #0c0826; animation: inPop .7s .15s ease-out both; }
+.in-sub { color: #ffd24a; font-size: clamp(16px, 2.6vw, 26px); letter-spacing: .5em; padding-left: .5em; animation: inPop .6s .45s ease-out both; }
+@keyframes inPop { from { opacity: 0; transform: scale(.85); } }
+/* le monstre tourne méchant et le haricot a peur */
+#intro.scare .in-mon { animation: inScare .5s cubic-bezier(.2, 1.6, .4, 1) forwards; } #intro.scare .in-eyes { filter: drop-shadow(0 0 7px #ff2b2b); }
+@keyframes inScare { to { transform: scale(1.5) translate(-10px, -10px) rotate(-8deg); } }
+#intro.scare .in-bean { animation: inShiver .09s linear infinite; }
+@keyframes inShiver { from { transform: translateX(-9px) rotate(-5deg); } to { transform: translateX(-13px) rotate(-3deg); } }
+#intro.scare .in-studio { background: radial-gradient(circle at 50% 45%, #5a1030, #160f3a 75%); }
+#intro.black .in-skip { display: none; }
+@media (min-height: 501px) { .in-duo { zoom: 1.45; } }

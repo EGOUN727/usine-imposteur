@@ -205,7 +205,9 @@ function initAudio() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    master = gainNode(settings.master / 100 * 0.8, ac.destination);
+    // limiteur : même quand c'est fort, le son ne grésille pas
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15; lim.connect(ac.destination);
+    master = gainNode(settings.master / 100 * 0.8, lim);
     reverb = ac.createConvolver(); reverb.buffer = makeImpulse(3, 2.2);
     reverb.connect(gainNode(0.7, master));
     sfxBus = gainNode(settings.sfx / 100, master); sfxBus.connect(gainNode(0.2, reverb));
@@ -1745,6 +1747,7 @@ scene.add(menuFig);
 const menuLight = new THREE.PointLight(0xffb070, 14, 9, 1); menuLight.position.set(64.6, 3.0, 56.2); scene.add(menuLight);
 let glitchAt = 4, glitchEnd = 0;
 function updateMenuScene(dt) {
+  if (updateIntro(dt)) return;
   menuFig.visible = !inGame;
   menuLight.visible = !inGame;
   if (inGame) return;
@@ -1761,10 +1764,134 @@ function updateMenuScene(dt) {
   menuWorker.arms[0].rotation.x = sw; menuWorker.arms[1].rotation.x = -sw;
 }
 
+// ------------------------------------------------------------ L'intro « Isaac Studio »
+// 1. les haricots courent  2. la caméra recule : c'était une télé dans l'usine  3. le monstre surgit  4. le logo
+const intro = { on: false, t: 0, step: 0, sc: null, cam: null, rt: null, g: null, beans: [], decor: [], run: [], mon: null, nextStep: 0 };
+const INTRO_TV = { x: 51.2, y: 1.55, z: 54 };
+function makeBeanMan(color) {
+  const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color });
+  const add = (geo, m, x, y, z, p = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); p.add(o); return o; };
+  add(new THREE.CapsuleGeometry(0.42, 0.62, 6, 18), mat, 0, 1.0, 0);
+  const face = add(new THREE.SphereGeometry(0.3, 18, 12), new THREE.MeshLambertMaterial({ color: 0xffffff }), 0, 1.3, 0.24); face.scale.set(1, 0.72, 0.75);
+  for (const s of [-1, 1]) add(new THREE.CapsuleGeometry(0.035, 0.1, 4, 8), new THREE.MeshBasicMaterial({ color: 0x1d1646 }), s * 0.11, 1.32, 0.455);
+  const L = [];
+  for (const s of [-1, 1]) for (const leg of [0, 1]) {
+    const p = new THREE.Group(); p.position.set(s * (leg ? 0.19 : 0.42), leg ? 0.5 : 1.08, 0); g.add(p);
+    add(new THREE.CapsuleGeometry(leg ? 0.12 : 0.09, leg ? 0.24 : 0.3, 4, 10), mat, 0, leg ? -0.22 : -0.2, 0, p); L.push({ p, s, leg });
+  }
+  return { g, L };
+}
+function buildIntro() {
+  // --- le petit monde des haricots, filmé pour la télé
+  const S = new THREE.Scene(); S.background = new THREE.Color(0x8adbff); S.fog = new THREE.Fog(0x8adbff, 18, 46);
+  S.add(new THREE.HemisphereLight(0xffffff, 0xffa6d0, 2.6)); const sun = new THREE.DirectionalLight(0xfff2cc, 2.2); sun.position.set(4, 9, 7); S.add(sun);
+  const stripe = canvasTex(128, (g, s) => { g.fillStyle = '#ff4f9a'; g.fillRect(0, 0, s, s); g.fillStyle = '#ff75b1'; g.fillRect(0, 0, s, s / 2); }, 1, 26);
+  const track = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.5, 64), new THREE.MeshLambertMaterial({ map: stripe })); track.position.set(0, -0.25, -18); S.add(track);
+  for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 64, 12), new THREE.MeshLambertMaterial({ color: 0xffd02e })); b.rotation.x = Math.PI / 2; b.position.set(s * 4.25, 0.1, -18); S.add(b); }
+  const cols = [0xffc93a, 0x1fc8b6, 0x7a5cff, 0xff5a5a, 0x5ad15a, 0xff8a3c, 0x4aa8ff, 0xffffff, 0xff7ac0];
+  intro.beans = cols.map((c, i) => { const b = makeBeanMan(c); b.x = i === 0 ? 0 : ((i * 37) % 7 - 3) * 1.05; b.z = i === 0 ? 0.6 : -1 - i * 0.75; b.ph = i * 1.7; S.add(b.g); return b; });
+  intro.decor = [];
+  for (let k = 0; k < 4; k++) { // arches et barres qui tournent
+    const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: k % 2 ? 0x1fc8b6 : 0x7a5cff });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.38, 12, 30, Math.PI), m); g.add(arch);
+    const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 2.6, 6, 12), new THREE.MeshLambertMaterial({ color: 0xffd02e })); bar.position.set(k % 2 ? 2.6 : -2.6, 2.6, 0); g.add(bar);
+    g.position.z = -6 - k * 11; g.bar = bar; S.add(g); intro.decor.push(g);
+  }
+  for (let k = 0; k < 9; k++) { const c = new THREE.Mesh(new THREE.SphereGeometry(1 + (k % 3) * 0.5, 14, 10), new THREE.MeshLambertMaterial({ color: 0xffffff })); c.scale.y = 0.6; c.position.set((k % 2 ? 1 : -1) * (7 + (k * 13) % 6), 2 + (k * 7) % 5, -6 - k * 3.6); S.add(c); }
+  intro.sc = S; intro.stripe = stripe; intro.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 80);
+  intro.rt = new THREE.WebGLRenderTarget(IS_TOUCH ? 960 : 1280, IS_TOUCH ? 540 : 720, { samples: IS_TOUCH ? 0 : 4 });
+  // --- la vieille télé dans l'usine
+  const T = new THREE.Group(); T.position.set(INTRO_TV.x, 0, INTRO_TV.z); T.rotation.y = Math.PI / 2; scene.add(T); intro.g = T;
+  part(G.box, mats.crate, 0, 0.45, -0.35, 1.5, 0.9, 1.0, T);
+  part(G.box, mats.wood, 0, INTRO_TV.y, -0.36, 1.98, 1.24, 0.7, T);
+  part(G.box, mats.rubber, 0, INTRO_TV.y, -0.012, 1.72, 1.02, 0.02, T);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshBasicMaterial({ map: intro.rt.texture, toneMapped: false, fog: false })); scr.position.set(0, INTRO_TV.y, 0.005); T.add(scr);
+  for (const s of [-1, 1]) { const a = part(G.cyl, mats.metal, s * 0.28, INTRO_TV.y + 0.95, -0.36, 0.014, 0.75, 0.014, T); a.rotation.z = -s * 0.5; }
+  const glow = new THREE.PointLight(0x9ad8ff, 10, 9, 1); glow.position.set(0, INTRO_TV.y, 0.9); T.add(glow); intro.glow = glow;
+  intro.run = [['#ffd60a', 'party', -1.25, 0], ['#4895ef', 'helmet', 1.45, 0.45], ['#52b788', 'bunny', -0.35, 0.95]].map(([c, h, z, d]) => { const w = makeWorker(c); setHat(w, h); w.g.visible = false; scene.add(w.g); return { w, z, d }; });
+  intro.mon = makeMonster(); intro.mon.g.visible = false; scene.add(intro.mon.g);
+  intro.red = new THREE.PointLight(0xff2020, 0, 9, 1); scene.add(intro.red);
+}
+function startIntro() {
+  buildIntro(); intro.on = true; intro.t = 0; intro.step = 0;
+  if (ac) master.gain.setValueAtTime(settings.master / 100 * 3.2, ac.currentTime); // l'intro est plus forte
+  $('intro').className = 'film'; camera.fov = 50; camera.updateProjectionMatrix();
+}
+function endIntro() {
+  if (!intro.on) return;
+  intro.on = false;
+  $('intro').classList.add('out'); setTimeout(() => $('intro').remove(), 700);
+  document.body.classList.remove('introing');
+  scene.remove(intro.g, intro.mon.g, intro.red, ...intro.run.map((r) => r.w.g)); intro.rt.dispose();
+  camera.fov = settings.fov; camera.updateProjectionMatrix(); applyAudioSettings(); music.setMode('menu');
+}
+const INTRO_TUNE = [0, 4, 7, 12, 7, 4, 9, 12, 5, 9, 12, 16];
+function updateIntro(dt) {
+  if (!intro.on) return false;
+  intro.t += dt;
+  const T = intro.t, ease = (a, b) => { const k = Math.max(0, Math.min(1, (T - a) / (b - a))); return k * k * (3 - 2 * k); };
+  menuFig.visible = false; menuLight.visible = false;
+  if (T < 9.2) {
+    // les haricots
+    intro.stripe.offset.y = (T * 2.9) % 1;
+    for (const b of intro.beans) {
+      const p = T * 13 + b.ph, sw = Math.sin(p);
+      b.g.position.set(b.x + Math.sin(T * 1.3 + b.ph) * 0.35, Math.abs(Math.cos(p)) * 0.17, b.z + Math.sin(T * 0.9 + b.ph * 2) * 0.5);
+      b.g.rotation.set(0.14, 0, sw * 0.09);
+      for (const l of b.L) { l.p.rotation.x = (l.leg ? 1.05 : -0.95) * sw * l.s; l.p.rotation.z = l.leg ? 0 : l.s * 0.45; }
+    }
+    // l'arrière-plan défile (elles arrivent de devant nous et partent derrière les haricots)
+    for (const g of intro.decor) { g.position.z -= dt * 7.2; if (g.position.z < -40) g.position.z += 44; g.bar.rotation.z += dt * 3; }
+    const c = intro.cam; c.position.set(Math.sin(T * 0.7) * 1.5, 1.9 + Math.sin(T * 0.5) * 0.25, 5.6 - ease(0, 2.6) * 0.9); c.lookAt(0, 1.05, -2);
+    // la caméra recule hors de la télé
+    const tan = Math.tan(THREE.MathUtils.degToRad(25)), full = Math.min(0.45 / tan, 0.8 / (tan * camera.aspect)) * 0.97, back = ease(2.7, 5.2);
+    const x = INTRO_TV.x + full + back * 7.6, shake = ease(6.2, 7.6) * 0.05;
+    camera.position.set(x + (Math.random() - 0.5) * shake, INTRO_TV.y + back * 0.25 + (Math.random() - 0.5) * shake, INTRO_TV.z + Math.sin(back * 1.6) * 0.9);
+    camera.lookAt(INTRO_TV.x, INTRO_TV.y - back * 0.05, INTRO_TV.z);
+    intro.glow.intensity = 10 * (Math.random() < 0.05 ? 0.4 : 1);
+    // les ouvriers s'enfuient vers nous
+    for (const r of intro.run) {
+      const k = (T - 4.5 - r.d) / 1.9, w = r.w; w.g.visible = k > 0 && k < 1;
+      if (!w.g.visible) continue;
+      w.g.position.set(INTRO_TV.x - 4 + k * 13, 0, INTRO_TV.z + r.z * (1 + k * 0.5)); w.g.rotation.y = Math.PI / 2;
+      const s = Math.sin(T * 15 + r.z); w.legs[0].rotation.x = s; w.legs[1].rotation.x = -s; w.arms[0].rotation.x = -2.6 + s * 0.3; w.arms[1].rotation.x = -2.6 - s * 0.3;
+    }
+    // le monstre sort du noir... puis saute sur la caméra
+    const m = intro.mon; m.g.visible = T > 5.9;
+    if (m.g.visible) {
+      const walk = ease(5.9, 7.4), leap = ease(7.45, 7.85), mx = INTRO_TV.x - 4 + walk * 6.6 + leap * (x - INTRO_TV.x - 3.6), s = Math.sin(T * 9);
+      m.g.position.set(mx, -leap * 0.95, INTRO_TV.z + 1.6 * (1 - leap) + (camera.position.z - INTRO_TV.z) * leap); m.g.rotation.y = Math.PI / 2;
+      m.legs[0].rotation.x = s * 0.6; m.legs[1].rotation.x = -s * 0.6; m.arms[0].rotation.x = -0.5 - leap * 1.4 + s * 0.2; m.arms[1].rotation.x = -0.5 - leap * 1.4 - s * 0.2;
+      intro.red.position.set(mx + 1.3, 2.4, m.g.position.z); intro.red.intensity = 7;
+    }
+    // sons (si le navigateur les autorise)
+    if (T < 4.6 && T > intro.nextStep) { const n = Math.round(intro.nextStep / 0.17); if (ac) { tone(523 * Math.pow(2, INTRO_TUNE[n % 12] / 12), 0.16, 'triangle', 0.13 * (1 - back * 0.7)); if (n % 2 === 0) noise(0.04, 0.05, 3000, 'highpass'); } intro.nextStep += 0.17; }
+    if (T > 4.5 && intro.step < 1) { intro.step = 1; sfx.power(false); }
+    if (T > 5.9 && intro.step < 2) { intro.step = 2; sfx.reveal(); }
+    if (T > 7.45 && intro.step < 3) { intro.step = 3; sfx.scream(0.5); }
+    if (T > 8.05 && intro.step < 4) { intro.step = 4; $('intro').classList.add('black'); }
+    if (T > 8.6 && intro.step < 5) { intro.step = 5; $('intro').classList.add('studio'); if (ac) [523, 659, 784, 1046].forEach((f, k) => tone(f, 0.5, 'triangle', 0.14, null, 0.25 + k * 0.11)); }
+    if (T < 8.1) { renderer.setRenderTarget(intro.rt); renderer.render(intro.sc, intro.cam); renderer.setRenderTarget(null); }
+  }
+  if (T > 10.2 && intro.step < 6) { intro.step = 6; $('intro').classList.add('scare'); if (ac) { tone(90, 0.7, 'sawtooth', 0.2, 45); noise(0.4, 0.2, 700, 'bandpass'); } }
+  if (T > 12.2) endIntro();
+  return true;
+}
+// Les navigateurs interdisent le son avant un premier clic : on demande donc un clic pour lancer l'intro
+(function bootIntro() {
+  let st = 'attente';
+  const go = () => {
+    if (st === 'attente') { st = 'film'; music.setMode('off'); initAudio(); startIntro(); setTimeout(() => { if (st === 'film') st = 'passable'; }, 400); }
+    else if (st === 'passable') endIntro();
+  };
+  $('intro').addEventListener('pointerup', go);
+  window.addEventListener('keydown', (e) => { if (!document.body.classList.contains('introing')) return; e.stopImmediatePropagation(); if (!e.repeat) go(); }, true);
+})();
+
 // ------------------------------------------------------------ Appliquer les paramètres
 function applySettings(k = 'all') {
   const all = k === 'all';
-  if (all || k === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
+  if ((all || k === 'fov') && !intro.on) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
   if (all || k === 'quality') {
     const q = settings.quality, dpr = window.devicePixelRatio || 1;
     renderer.setPixelRatio(q === 'low' ? Math.min(dpr, 1) * 0.7 : q === 'med' ? Math.min(dpr, 1) : Math.min(dpr, 1.5));
@@ -1858,6 +1985,6 @@ let lookTouch = null;
 })();
 
 // pour les tests
-window.__usine = { me, get gs() { return gs; }, scene, camera, renderer, pobjs, clueObjs, startSacScene, updateSacScene, makeMonster, setHat, setRedEyes };
+window.__usine = { me, get gs() { return gs; }, scene, camera, renderer, pobjs, clueObjs, startSacScene, updateSacScene, makeMonster, setHat, setRedEyes, intro, updateIntro };
 showScreen('screen-home');
 window.__usineLoaded = true;
