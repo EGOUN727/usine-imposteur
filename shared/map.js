@@ -157,3 +157,25 @@ export const COLORS = [
 
 export const GAME_SECONDS = 300;
 export const MAX_PLAYERS = 10;
+
+// ---- Règles de rythme (version 7)
+export const FORM_RECHARGE_MS = 4000; // petite attente entre deux transformations
+export const RED_EYES_MS = 10000;     // ses yeux restent rouges après
+export const RESCUE_MS = 45000;       // temps pour sauver un ouvrier changé en poupée
+export const STUN_MS = 4000;
+export const FLASH_RANGE = 9;
+export const MAX_CHARGES = 2;
+export const HAUNT_MS = 12000;
+export const FUSE_CELL = [9, 32];
+export const BATTERY_SPOTS = [[8, 20], [27, 22], [22, 3], [22, 33], [38, 4], [38, 30], [12, 5], [44, 20]];
+// Chapeaux à débloquer : [identifiant, niveau]
+export const HATS = [['helmet', 1], ['party', 2], ['bunny', 3], ['top', 4], ['horns', 6], ['halo', 8], ['crown', 10]];
+export const DOOR_MS = 20000; // la porte met 20 s à s'ouvrir après le bon code
+// ---- Le sacrifice (une seule fois par partie)
+export const SAC_VOTE_MS = 15000;   // vote : on fait un sacrifice ou pas ?
+export const SAC_TALK_MS = 30000;   // discussion
+export const SAC_WHEEL_MS = 6000;   // la roue tourne
+export const SAC_CHOOSE_MS = 15000; // la personne tirée au sort choisit
+export const SAC_SCENE_MS = 9000;   // la scène
+export const SAC_RETRY_MS = 30000;  // attente si le vote est refusé
+export const SAC_CELL = [22, 18];
