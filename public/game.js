@@ -103,6 +103,32 @@ $('btn-create').onclick = () => {
     myId = r.you; $('menu-error').textContent = '';
   });
 };
+$('btn-public').onclick = () => {
+  initAudio();
+  if (!readName()) return;
+  socket.emit('playPublic', { name: myName, lang: settings.lang, hat: progress.hat }, (r) => {
+    if (r.error) { $('menu-error').textContent = r.error; return; }
+    myId = r.you; $('menu-error').textContent = '';
+  });
+};
+// Lien d'invitation : ...?salon=ABCD remplit le code tout seul
+const inviteCode = (new URLSearchParams(location.search).get('salon') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+if (inviteCode) $('code-input').value = inviteCode;
+$('btn-copy').onclick = async () => {
+  const url = `${location.origin}/?salon=${lobby.code}`;
+  try { if (IS_TOUCH && navigator.share) await navigator.share({ title: "L'Usine Imposteur", url }); else await navigator.clipboard.writeText(url); } catch { /* annulé */ return; }
+  $('btn-copy').textContent = t('copied'); setTimeout(() => { $('btn-copy').textContent = t('copyLink'); }, 2500);
+};
+const goHome = () => { socket.emit('leave'); lobby = null; if (inGame) exitGame(); showScreen('screen-home'); };
+$('btn-quit').onclick = goHome;
+socket.on('afk', () => { goHome(); $('menu-error').textContent = t('afk'); });
+let pubStartAt = 0;
+setInterval(() => {
+  if (!lobby || !lobby.pub || !pubStartAt) return;
+  const s = Math.max(0, Math.ceil((pubStartAt - performance.now()) / 1000));
+  if (lobby.state === 'lobby') { $('lobby-code').textContent = s; $('lobby-codelabel').textContent = t('pubIn', { s }); }
+  else if (lobby.state === 'end') $('end-wait').textContent = t('pubNext', { s });
+}, 200);
 $('code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
 $('btn-join').onclick = () => {
   initAudio();
@@ -126,6 +152,8 @@ $('btn-again').onclick = () => socket.emit('again', (r) => { if (r && r.error) {
 
 socket.on('lobby', (info) => {
   lobby = info;
+  pubStartAt = info.startIn != null ? performance.now() + info.startIn : 0;
+  $('btn-quit').classList.toggle('hidden', !info.pub);
   if (info.state === 'lobby') {
     if (inGame) exitGame();
     showScreen('screen-lobby');
@@ -140,7 +168,12 @@ socket.on('lobby', (info) => {
 
 function renderLobby() {
   const admin = lobby.adminId === myId;
-  $('lobby-code').textContent = lobby.code;
+  const pub = lobby.pub;
+  $('lobby-title').textContent = t(pub ? 'pubTitle' : 'privateRoom');
+  if (!pub) $('lobby-code').textContent = lobby.code;
+  $('lobby-codelabel').textContent = t(pub ? 'pubIn' : 'codeForFriends', { s: '…' });
+  $('btn-copy').classList.toggle('hidden', !!pub);
+  $('lobby-wait').textContent = t(pub ? 'pubHint' : 'waitAdmin');
   $('lobby-admin').classList.toggle('hidden', !admin);
   $('lobby-wait').classList.toggle('hidden', admin);
   $('lobby-error').textContent = '';
@@ -1202,7 +1235,7 @@ function enterGame(r, grace) {
   ambient.intensity = 0.55; flashlight.visible = true;
   music.setMode('game');
   updateTouchButtons();
-  try { canvas.requestPointerLock(); } catch { /* le joueur cliquera */ }
+  try { lockMouse(); } catch { /* le joueur cliquera */ }
 }
 function exitGame() {
   inGame = false; gs = null;
@@ -1227,8 +1260,11 @@ function exitGame() {
 
 socket.on('start', (d) => { myId = d.you; enterGame(d.role, d.grace); });
 
-socket.on('state', (s) => {
+const cur = {}; // dernier état complet : le serveur n'envoie que les changements
+socket.on('state', (d) => {
   if (!inGame) return;
+  for (const k in d) if (k === 'players') cur.stat = d.players; else if (k !== 'm') cur[k] = d[k];
+  const s = { ...cur, players: cur.stat.map((p, i) => ({ ...p, x: d.m[i * 3], z: d.m[i * 3 + 1], ry: d.m[i * 3 + 2] })) };
   gs = s;
   const mine = s.players.find((p) => p.id === myId) || (role === 'monstre' ? s.players.find((p) => p.monster) : null);
   if (mine) {
@@ -1349,6 +1385,7 @@ socket.on('end', (d) => {
     $('end-xp').innerHTML = t('xpWon', { n: mine.xp }) + ' · ' + (after > before ? t('levelUp', { n: after }) + (M.HATS.some(([, l]) => l > before && l <= after) ? '<br>' + t('newHat') : '') : t('level', { n: after }));
     renderLocker();
   }
+  $('end-wait').textContent = t('waitAdmin2');
   const admin = lobby && lobby.adminId === myId;
   $('btn-again').classList.toggle('hidden', !admin);
   $('btn-back').classList.toggle('hidden', !admin);
@@ -1382,7 +1419,7 @@ function showClue(r) {
 }
 function closeClue() { $('clue-popup').classList.add('hidden'); }
 $('clue-close').onclick = () => { closeClue(); relock(); };
-function relock() { if (inGame && me.alive && !me.escaped && !overlayOpen()) try { canvas.requestPointerLock(); } catch { /* */ } }
+function relock() { if (inGame && me.alive && !me.escaped && !overlayOpen()) try { lockMouse(); } catch { /* */ } }
 
 let kpEntry = '';
 const kpGrid = $('kp-grid');
@@ -1418,10 +1455,11 @@ function closeKeypad() { $('keypad').classList.add('hidden'); }
 $('kp-close').onclick = () => { closeKeypad(); relock(); };
 
 // ------------------------------------------------------------ Clavier / souris
+function lockMouse() { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
 canvas.addEventListener('click', () => {
   if (!inGame) return;
   if (!me.alive || me.escaped) { spectIdx++; return; }
-  if (!overlayOpen() && !chatOpen()) try { canvas.requestPointerLock(); } catch { /* */ }
+  if (!overlayOpen() && !chatOpen()) try { lockMouse(); } catch { /* */ }
 });
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
@@ -1431,11 +1469,26 @@ document.addEventListener('mousemove', (e) => {
 });
 const chatInput = $('chat-input');
 function openChat() {
+  const pub = lobby && lobby.pub;
+  $('chat').classList.toggle('pub', !!pub);
+  if (pub) quickMenu();
   $('chat').classList.add('open'); chatInput.value = '';
   unread = 0; $('t-badge').classList.add('hidden'); $('chat-ticker').classList.remove('show');
   $('chat-log').scrollTop = $('chat-log').scrollHeight;
   if (document.pointerLockElement) document.exitPointerLock();
-  setTimeout(() => chatInput.focus(), 0);
+  if (!pub) setTimeout(() => chatInput.focus(), 0);
+}
+// Phrases rapides des parties publiques
+function quickMenu() {
+  const box = $('quick'); box.innerHTML = '';
+  const btn = (txt, fn, cls = '') => { const b = document.createElement('button'); b.textContent = txt; b.className = cls; b.onclick = fn; box.appendChild(b); };
+  const say = (q) => { socket.emit('quick', q); closeChat(); relock(); };
+  const title = (k) => { box.innerHTML = ''; const p = document.createElement('p'); p.textContent = t(k); box.appendChild(p); };
+  const who = (k) => { title('qPickP'); for (const p of (gs ? gs.players : [])) if (p.id !== myId && !p.monster && !p.escaped) btn(p.name, () => say({ k, target: p.id })); btn(t('back'), quickMenu, 'bk'); };
+  btn(t('qbDigit'), () => { title('qPickN'); for (let n = 1; n <= 4; n++) btn(String(n), () => { title('qPickD'); for (let d = 0; d <= 9; d++) btn(String(d), () => say({ k: 'qDigit', n, d }), 'sm'); btn(t('back'), quickMenu, 'bk'); }, 'sm'); btn(t('back'), quickMenu, 'bk'); });
+  btn(t('qbSus'), () => who('qSus')); btn(t('qbSafe'), () => who('qSafe'));
+  const r = M.roomAt(me.x, me.z), p = { room: r ? t('room_' + r.id) : t('corridor') };
+  for (const k of M.QUICK.slice(3)) btn(t(k, p), () => say({ k }));
 }
 function closeChat() { $('chat').classList.remove('open'); chatInput.blur(); }
 $('chat-close').onclick = () => closeChat();
@@ -1467,6 +1520,7 @@ document.addEventListener('keydown', (e) => {
     if (['KeyE', 'Escape', 'Enter', 'Space'].includes(e.code)) { closeClue(); relock(); }
     return;
   }
+  if (chatOpen()) { if (e.key === 'Escape' || e.key === 'Enter') { closeChat(); relock(); } return; }
   if (e.key === 'Enter') { if (!ended) openChat(); return; }
   if (e.repeat) return;
   keys[e.code] = true;

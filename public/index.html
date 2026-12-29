@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>L'Usine Imposteur</title>
+  <title>L'Usine Imposteur — jeu d'horreur multijoueur gratuit</title>
+  <meta name="description" content="Un monstre se cache parmi vous. Trouvez le code, sortez vivants… ou sacrifiez le coupable. Jeu gratuit, sur téléphone et ordinateur, sans rien installer." />
+  <meta property="og:type" content="website" /><meta property="og:title" content="L'Usine Imposteur 👹 Qui est le monstre ?" />
+  <meta property="og:description" content="Jeu d'horreur entre amis : trouvez le code et sortez vivants. Gratuit, sans rien installer." />
+  <meta property="og:url" content="https://usine-imposteur.onrender.com/" /><meta property="og:image" content="https://usine-imposteur.onrender.com/apercu.jpg" /><meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body class="introing">
   <canvas id="scene"></canvas>
@@ -40,7 +44,8 @@
       <p class="tag" data-i18n="tagline"></p>
       <label class="field-label" for="name-input" data-i18n="yourName"></label>
       <input id="name-input" maxlength="14" data-i18n-ph="namePh" autocomplete="off" />
-      <button id="btn-create" class="menu-btn primary" data-i18n="createRoom"></button>
+      <button id="btn-public" class="menu-btn primary" data-i18n="playOnline"></button>
+      <button id="btn-create" class="menu-btn" data-i18n="createRoom"></button>
       <div class="join-row">
         <input id="code-input" maxlength="4" data-i18n-ph="codePh" autocomplete="off" />
         <button id="btn-join" class="menu-btn" data-i18n="join"></button>
@@ -63,9 +68,10 @@
   <div id="screen-lobby" class="screen full hidden">
     <div class="lobby-grid">
       <div class="lobby-main">
-        <h2 data-i18n="privateRoom"></h2>
-        <p class="field-label" data-i18n="codeForFriends"></p>
+        <h2 id="lobby-title"></h2>
+        <p class="field-label" id="lobby-codelabel" data-i18n="codeForFriends"></p>
         <div id="lobby-code" class="code"></div>
+        <button id="btn-copy" class="menu-btn" data-i18n="copyLink"></button>
         <p class="field-label" data-i18n="players"></p>
         <ul id="lobby-players"></ul>
         <div id="lobby-admin">
@@ -172,6 +178,7 @@
   <div id="chat" class="hidden">
     <button id="chat-close" class="link" data-i18n="chatClose"></button>
     <div id="chat-log"></div>
+    <div id="quick"></div>
     <input id="chat-input" maxlength="140" data-i18n-ph="chatPh" autocomplete="off" />
   </div>
 
@@ -196,6 +203,7 @@
       <div id="end-xp"></div>
       <button id="btn-again" class="menu-btn primary" data-i18n="again"></button>
       <button id="btn-back" class="menu-btn" data-i18n="backLobby"></button>
+      <button id="btn-quit" class="link hidden" data-i18n="quit"></button>
       <p id="end-wait" class="hint" data-i18n="waitAdmin2"></p>
     </div>
   </div>
@@ -214,6 +222,6 @@
     setTimeout(function () { if (!window.__usineLoaded) showBootError('Le jeu ne s\'est pas chargé (navigateur trop ancien ?).'); }, 8000);
   </script>
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="game.js?v=10"></script>
+  <script type="module" src="game.js?v=11"></script>
 </body>
 </html>

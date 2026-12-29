@@ -276,3 +276,11 @@ body.introing .screen, body.introing #locker, body.introing #gear-btn { visibili
 #intro.scare .in-studio { background: radial-gradient(circle at 50% 45%, #5a1030, #160f3a 75%); }
 #intro.black .in-skip { display: none; }
 @media (min-height: 501px) { .in-duo { zoom: 1.45; } }
+
+/* ---------- Parties publiques ---------- */
+#quick { display: none; } #chat.pub.open #quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } #chat.pub #chat-input { display: none !important; }
+#quick button { margin: 0; padding: 9px 11px; font-size: 14px; background: rgba(45,75,107,.95); border: 1px solid #4a6a8a; }
+#quick button.sm { min-width: 42px; font-weight: bold; font-size: 17px; } #quick button.bk { background: #333; } #quick p { width: 100%; margin: 0; color: #ffd60a; font-weight: bold; }
+body.touch #quick { overflow-y: auto; max-height: 42vh; } body.touch #chat.pub.open #chat-log { max-height: 24vh; }
+.home-side .menu-btn.primary { margin-top: 2px; }
+@media (max-height: 500px) { .home-side { gap: 4px; } .menu-btn, .menu-btn.primary { padding: 6px 12px; } }
