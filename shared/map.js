@@ -179,3 +179,11 @@ export const SAC_CHOOSE_MS = 15000; // la personne tirée au sort choisit
 export const SAC_SCENE_MS = 9000;   // la scène
 export const SAC_RETRY_MS = 30000;  // attente si le vote est refusé
 export const SAC_CELL = [22, 18];
+// ---- Parties publiques
+export const PUB_WAIT_MS = 25000;  // attente avant de lancer une partie publique
+export const PUB_SIZE = 7;         // les bots complètent jusqu'à ce nombre
+export const PUB_END_MS = 12000;   // temps pour lire l'écran de fin
+export const AFK_MS = 60000;       // un joueur public qui ne bouge plus est remplacé
+export const MAX_ROOMS = 40;
+// Phrases rapides : en public, pas de texte libre entre inconnus
+export const QUICK = ['qDigit', 'qSus', 'qSafe', 'qNotMe', 'qHelp', 'qClue', 'qFuse', 'qFollow', 'qSac', 'qYes', 'qNo', 'qThanks'];
