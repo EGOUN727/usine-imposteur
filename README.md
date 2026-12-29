@@ -3,7 +3,7 @@
 Jeu d'horreur multijoueur dans le navigateur : un mélange d'Among Us et de Poppy Playtime.
 
 ## Les règles
-- De 3 à 10 joueurs, salons privés avec un code. L'un des joueurs est un **monstre déguisé**. Une partie dure **5 minutes** maximum.
+- **Jouer en ligne** : partie publique, lancée après 25 s, les bots remplissent les places vides (phrases toutes faites, pas de texte libre). **Salon privé** : de 3 à 10 joueurs avec un code ou un lien. L'un des joueurs est un **monstre déguisé**. Une partie dure **5 minutes** maximum.
 - **Acte 1** : trouver les 2 premiers chiffres du code.
 - **Acte 2** : panne de courant ! Il faut réparer le disjoncteur (salle des machines, sinon retour après 45 s). Les 2 derniers indices apparaissent.
 - **Acte 3** : après le bon code, la porte met 20 s à s'ouvrir et le monstre est enragé. **Tous** les ouvriers vivants doivent sortir.

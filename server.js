@@ -15,6 +15,8 @@ const noCache = { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'
 app.use(express.static(path.join(__dirname, 'public'), noCache));
 app.use('/shared', express.static(path.join(__dirname, 'shared'), noCache));
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
+// Les moteurs de recherche et les aperçus de liens ont le droit de lire la page
+app.get('/robots.txt', (req, res) => res.type('text').send('User-agent: *\nAllow: /\n'));
 const http = createServer(app);
 const io = new Server(http);
 
@@ -33,10 +35,13 @@ function makeCode() {
   return c;
 }
 
+// Pseudos : on remplace les gros mots (utile surtout en public)
+const BAD = /(encul|connard|connass|salop|putain|pute|nique|niker|batard|bougnoul|negr|nigg|nazi|hitler|fuck|bitch|cunt|whore|rape|viol(?!et|on|a)|porn|sexe|penis|bite\b|chatte|pedo|fdp|ntm|pd\b|fag)/;
+const isBad = (n) => BAD.test(n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/0/g, 'o').replace(/[1!]/g, 'i').replace(/3/g, 'e').replace(/4|@/g, 'a').replace(/5|\$/g, 's').replace(/[^a-z ]/g, ''));
 const okHat = (h) => (M.HATS.some(([id]) => id === h) ? h : 'helmet');
 function cleanName(n) {
   n = String(n || '').replace(/[<>]/g, '').trim().slice(0, 14);
-  return n || 'Ouvrier';
+  return !n || isBad(n) ? 'Ouvrier' + (10 + Math.floor(Math.random() * 90)) : n;
 }
 
 function newPlayer(id, name, bot = false) {
@@ -47,6 +52,8 @@ function lobbyInfo(room) {
   return {
     code: room.code,
     adminId: room.adminId,
+    pub: !!room.pub,
+    startIn: room.pub && room.pubAt ? Math.max(0, room.pubAt - Date.now()) : null,
     state: room.state,
     players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, bot: p.bot })),
   };
@@ -56,6 +63,7 @@ function sendLobby(room) { io.to(room.code).emit('lobby', lobbyInfo(room)); }
 
 // ---------------------------------------------------------------- Partie
 function startGame(room) {
+  room.lastSent = {}; room.pubAt = 0;
   const players = [...room.players.values()];
   const colors = shuffle(M.COLORS);
   const hall = M.ROOMS.find((r) => r.id === M.SPAWN_ROOM);
@@ -63,7 +71,7 @@ function startGame(room) {
     p.color = colors[i % colors.length];
     p.alive = true; p.escaped = false; p.lastCatch = 0; p.keypadLock = 0;
     p.downs = 0; p.charges = 0; p.lastFlash = 0; p.lastHaunt = 0;
-    p.st = { digits: new Set(), saves: 0, catches: 0, flashes: 0 };
+    p.lastMove = Date.now(); p.st = { digits: new Set(), saves: 0, catches: 0, flashes: 0 };
     p.x = (hall.x + 1.5 + (i % 4) * 1.6) * M.CELL;
     p.z = (hall.y + 1.5 + Math.floor(i / 4) * 1.5) * M.CELL;
     p.ry = Math.PI / 2; // regarde vers l'est (vers l'atelier)
@@ -134,6 +142,14 @@ function publicState(room) {
     clues: g.clues.map((c) => ({ id: c.id, type: c.type, i: c.i, j: c.j, repaired: c.repaired })),
     bodies: g.bodies.map((b) => ({ id: b.id, x: b.x, z: b.z, color: b.color, name: b.name, left: Math.max(0, Math.ceil((b.until - (frozen(g) ? g.frozeAt : Date.now())) / 1000)) })),
   };
+}
+
+// On n'envoie que ce qui a changé : 10 fois moins de données
+function sendState(room) {
+  const f = publicState(room), out = { m: [] }, last = room.lastSent;
+  f.players = f.players.map(({ x, z, ry, ...rest }) => { out.m.push(x, z, ry); return rest; });
+  for (const k in f) { const j = JSON.stringify(f[k]) ?? 'null'; if (last[k] !== j) { last[k] = j; out[k] = f[k]; } }
+  io.to(room.code).emit('state', out);
 }
 
 function humansLeft(room) {
@@ -249,6 +265,7 @@ function sacEnd(room) {
   const g = room.game, d = Date.now() - g.frozeAt;
   for (const id of g.sac.ids) { const p = room.players.get(id); if (p && p.back) { [p.x, p.z] = p.back; p.back = null; } }
   g.sac = null;
+  for (const p of room.players.values()) p.lastMove = Date.now();
   g.endAt += d;
   for (const k of ['powerCutAt', 'powerBackAt', 'openAt']) if (g[k]) g[k] += d;
   for (const b of g.bodies) if (b.until) b.until += d;
@@ -350,6 +367,7 @@ function endGame(room, winner, sacrificed = false) {
   if (!g || g.winner) return;
   g.winner = winner;
   room.state = 'end';
+  if (room.pub) room.pubAt = Date.now() + M.PUB_END_MS;
   const m = room.players.get(g.monsterId);
   io.to(room.code).emit('end', {
     winner, monsterId: g.monsterId, monsterName: m ? m.name : '?', code: g.code.join(''),
@@ -399,14 +417,65 @@ function handleChat(room, p, text) {
   }
 }
 
+// ---------------------------------------------------------------- Parties publiques
+function newRoom(code, extra) {
+  const room = { code, adminId: null, players: new Map(), state: 'lobby', game: null, timer: null, lang: 'fr', lastSent: {}, ...extra };
+  rooms.set(code, room);
+  room.timer = setInterval(() => tick(room), TICK);
+  return room;
+}
+function addBot(room) {
+  const used = new Set([...room.players.values()].map((p) => p.name));
+  const name = rand(BOT_NAMES.filter((n) => !used.has(n))) || 'Bot', id = 'bot-' + Math.random().toString(36).slice(2, 8);
+  const np = newPlayer(id, name, true); np.hat = rand(['helmet', 'helmet', 'helmet', 'party', 'bunny', 'top']);
+  room.players.set(id, np);
+}
+function pubTick(room) {
+  const now = Date.now();
+  if (now < room.pubAt) return;
+  if (room.state === 'end') { // retour à la salle d'attente, on refait le plein de vrais joueurs
+    for (const [id, p] of room.players) if (p.bot) room.players.delete(id);
+    room.state = 'lobby'; room.game = null; room.pubAt = now + M.PUB_WAIT_MS;
+    return sendLobby(room);
+  }
+  while (room.players.size < M.PUB_SIZE) addBot(room);
+  startGame(room);
+}
+// Un joueur public qui part en pleine partie devient un bot (sinon la partie serait gâchée)
+function toBot(room, p) { p.bot = true; initBot(room, p); }
+
+// Phrases rapides, affichées à chacun dans sa langue
+function quickSay(room, p, q) {
+  const k = q && q.k, now = Date.now();
+  if (!M.QUICK.includes(k) || now - (p.lastQuick || 0) < 1200) return;
+  const n = Math.min(4, Math.max(1, q.n | 0)), d = Math.min(9, Math.max(0, q.d | 0)), t = room.players.get(q.target);
+  if ((k === 'qSus' || k === 'qSafe') && !t) return;
+  p.lastQuick = now;
+  const r = M.roomAt(p.x, p.z), ghost = room.state === 'game' && !p.alive;
+  for (const o of room.players.values()) {
+    if (o.bot || (ghost && o.alive)) continue;
+    io.to(o.id).emit('chat', { name: p.name, color: p.color, ghost, text: tr(o.lang, k, { n, d, name: t ? t.name : '', room: tr(o.lang, r ? 'room_' + r.id : 'corridor') }) });
+  }
+  if (ghost || room.state !== 'game') return;
+  for (const b of room.players.values()) if (b.bot && b.alive) {
+    if (k === 'qDigit') botHearChat(room, b, p, `chiffre ${n} = ${d}`);
+    if (k === 'qSus' && b.role === 'ouvrier' && t !== b && Math.random() < 0.4) suspect(b, t.id, 1);
+  }
+}
+
 function tick(room) {
   const g = room.game;
+  if (room.pub && room.state !== 'game') pubTick(room);
   if (room.state !== 'game' || !g) return;
   const now = Date.now();
+  // Public : un joueur absent est remplacé par un bot
+  if (room.pub && !frozen(g)) for (const p of [...room.players.values()]) if (!p.bot && p.alive && !p.escaped && now - p.lastMove > M.AFK_MS) {
+    io.to(p.id).emit('afk'); const k = io.sockets.sockets.get(p.id); if (k && k.data.leave) k.data.leave();
+  }
   if (g.sac) sacTick(room);
   if (g.winner) return;
   if (!room.players.has(g.monsterId)) return endGame(room, 'ouvriers');
-  if (frozen(g)) { io.to(room.code).emit('state', publicState(room)); return; }
+  if (frozen(g)) { sendState(room); return; }
   for (const p of room.players.values()) if (p.bot) botTick(room, p, TICK / 1000);
   if (g.power && g.powerCutAt && now > g.powerCutAt) { g.powerCutAt = 0; setPower(room, false); }
   if (!g.power && now > g.powerBackAt) setPower(room, true);
@@ -440,7 +509,7 @@ function tick(room) {
   if (humansLeft(room).length === 0) return endGame(room, escaped > 0 ? 'ouvriers' : 'monstre');
   if (now >= g.endAt) return endGame(room, 'monstre');
   if (!room.players.has(g.monsterId)) return endGame(room, 'ouvriers');
-  io.to(room.code).emit('state', publicState(room));
+  sendState(room);
 }
 
 // ---------------------------------------------------------------- Bots
@@ -741,21 +810,40 @@ io.on('connection', (socket) => {
   socket.on('create', ({ name, lang: l, hat }, ack) => {
     if (STR[l]) lang = l;
     if (room) return ack && ack({ error: L('errInRoom') });
+    if (rooms.size >= M.MAX_ROOMS) return ack && ack({ error: L('errBusy') });
     const code = makeCode();
-    room = { code, adminId: socket.id, players: new Map(), state: 'lobby', game: null, timer: null, lang };
-    rooms.set(code, room);
+    room = newRoom(code, { adminId: socket.id, lang });
     { const np = newPlayer(socket.id, cleanName(name)); np.lang = lang; np.hat = okHat(hat); room.players.set(socket.id, np); }
     socket.join(code);
-    room.timer = setInterval(() => tick(room), TICK);
     ack && ack({ ok: true, code, you: socket.id });
     sendLobby(room);
   });
+
+  // Jouer en ligne : rejoint une salle publique qui attend, ou en ouvre une
+  socket.on('playPublic', ({ name, lang: l, hat } = {}, ack) => {
+    if (STR[l]) lang = l;
+    if (room) return ack && ack({ error: L('errInRoom') });
+    let r = [...rooms.values()].filter((q) => q.pub && q.state === 'lobby' && q.players.size < M.MAX_PLAYERS && q.pubAt - Date.now() > 1500).sort((a, b) => b.players.size - a.players.size)[0];
+    if (!r) {
+      if (rooms.size >= M.MAX_ROOMS) return ack && ack({ error: L('errBusy') });
+      r = newRoom(makeCode(), { pub: true, lang, pubAt: Date.now() + M.PUB_WAIT_MS });
+    }
+    room = r;
+    const np = newPlayer(socket.id, cleanName(name)); np.lang = lang; np.hat = okHat(hat);
+    while ([...room.players.values()].some((q) => q.name === np.name)) np.name = np.name.slice(0, 12) + (2 + Math.floor(Math.random() * 90));
+    room.players.set(socket.id, np);
+    socket.join(room.code);
+    if (room.players.size >= M.MAX_PLAYERS) room.pubAt = Math.min(room.pubAt, Date.now() + 4000); // complet : on lance
+    ack && ack({ ok: true, you: socket.id });
+    sendLobby(room);
+  });
+  socket.on('quick', (q) => { const p = me(); if (p && room.pub) quickSay(room, p, q); });
 
   socket.on('join', ({ name, code, lang: l, hat }, ack) => {
     if (STR[l]) lang = l;
     if (room) return ack && ack({ error: L('errInRoom') });
     const r = rooms.get(String(code || '').toUpperCase().trim());
-    if (!r) return ack && ack({ error: L('errNoRoom') });
+    if (!r || r.pub) return ack && ack({ error: L('errNoRoom') });
     if (r.state !== 'lobby') return ack && ack({ error: L('errStarted') });
     if (r.players.size >= M.MAX_PLAYERS) return ack && ack({ error: L('errFull') });
     room = r;
@@ -795,6 +883,7 @@ io.on('connection', (socket) => {
     if (p.id === room.game.monsterId && Date.now() < room.game.stunUntil) return; // aveuglé
     // petite vérification anti-téléportation
     if (Math.hypot(d.x - p.x, d.z - p.z) > 6) return;
+    if (Math.hypot(d.x - p.x, d.z - p.z) > 0.05 || Math.abs((+d.ry || 0) - p.ry) > 0.05) p.lastMove = Date.now();
     p.x = d.x; p.z = d.z; p.ry = +d.ry || 0;
   });
 
@@ -869,7 +958,7 @@ io.on('connection', (socket) => {
     ack && ack(submitCode(room, p, String(guess)));
   });
 
-  socket.on('chat', (text) => { const p = me(); if (p) handleChat(room, p, text); });
+  socket.on('chat', (text) => { const p = me(); if (p && !room.pub) handleChat(room, p, text); });
 
   socket.on('backToLobby', () => {
     if (!room || room.adminId !== socket.id || room.state !== 'end') return;
@@ -883,13 +972,14 @@ io.on('connection', (socket) => {
     room = null;
     socket.leave(r.code);
     const p = r.players.get(socket.id);
-    r.players.delete(socket.id);
+    if (r.pub && r.state === 'game' && p) toBot(r, p); else r.players.delete(socket.id);
     const humans = [...r.players.values()].filter((q) => !q.bot);
     if (humans.length === 0) { clearInterval(r.timer); rooms.delete(r.code); return; }
-    if (r.adminId === socket.id) r.adminId = humans[0].id;
-    if (p && r.state === 'game') sysChat(r, 'sysLeft', { name: p.name });
+    if (r.adminId && r.adminId === socket.id) r.adminId = humans[0].id;
+    if (p && r.state === 'game' && !r.pub) sysChat(r, 'sysLeft', { name: p.name });
     sendLobby(r);
   };
+  socket.data.leave = leave;
   socket.on('leave', leave);
   socket.on('disconnect', leave);
 });
